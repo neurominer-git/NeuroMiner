@@ -135,6 +135,11 @@ classdef NMAnalysisManagerUI
                     analind = NMAnalysisManagerUI.requestAnalysisIndex(req);
                     try
                         [sessionNM, mgrOut] = NMAnalysisManagerTools.restoreTemplateFromAnalysis(sessionNM, analind, struct());
+                        if isfile(NMUIStateTools.statePath(tmpDir))
+                            NMTrainTemplateUI.invalidateChildConfiguratorFiles(tmpDir);
+                            NMUIStateTools.writeConfiguratorMenu(tmpDir,struct());
+                            NMUIStateTools.clearConfiguratorChildren(tmpDir);
+                        end
                         NMDataIOUI.saveSessionNM(sessionNM, tmpDir);
                         state = NMAnalysisManagerUI.stateFromNM(sessionNM, ctx);
                         out = NMAnalysisManagerUI.serviceOK(op, mgrOut.message, state, mgrOut);
