@@ -17499,7 +17499,7 @@ ${message}`,'danger','featureGraphRobustness');
       MCC:mcc, PPV:ppv, NPV:npv, FPR:safeDiv(FP, TN + FP) * 100,
       pLR, nLR, PSI:psi, NNP:nnp, NND:nnd,
       Youden:sensF + specF - 1,
-      DOR:(sensF/(1-specF))/((1-specF)/sensF),
+      DOR:(TP * TN)/(FP * FN),
       AUC:auc.auc, AUC_lower:auc.lower, AUC_upper:auc.upper
     };
   }
@@ -17526,7 +17526,7 @@ ${message}`,'danger','featureGraphRobustness');
     rows.push({metric:'PSI:', value:fmtMetric(c.PSI,1), source:'browser_threshold_update'});
     rows.push({metric:'Youden\'s J:', value:fmtMetric(c.Youden,2), source:'browser_threshold_update'});
     rows.push({metric:'NNP / NND:', value:`${fmtMetric(c.NNP,1)} / ${fmtMetric(c.NND,1)}`, source:'browser_threshold_update'});
-    rows.push({metric:'DOR:', value:fmtMetric(c.DOR,2), source:'browser_threshold_update'});
+    rows.push({metric:'DOR:', value:c.DOR===Infinity?'Inf':fmtMetric(c.DOR,2), source:'browser_threshold_update'});
     return rows;
   }
   /**

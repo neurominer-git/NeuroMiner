@@ -2,7 +2,7 @@
 % FORMAT param = DOR(expected, predicted)
 % =========================================================================
 % Compute Diagnostic Odds Ratio of classification: 
-% sens/(1-spec)/((1-spec)/sens);
+% DOR = (TP * TN) / (FP * FN) = LR+ / LR-.
 % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % (c) Nikolaos Koutsouleris, 06/2024
 

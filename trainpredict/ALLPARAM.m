@@ -88,6 +88,6 @@ param.NNP = 1 / (param.PSI / 100);
 param.NND = 1 / (sens - (1 - spec ));
 %param.ECE = ECE( expected, predicted);
 param.Youden = ( sens + spec ) - 1;
-param.DOR = sens/(1-spec)/((1-spec)/sens);
+param.DOR = (TP * TN) / (FP * FN);
 param = KAPPA(TP,TN,FP,FN,param);
 end
