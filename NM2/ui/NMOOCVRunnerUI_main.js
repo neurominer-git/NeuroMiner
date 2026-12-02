@@ -5,7 +5,7 @@
   let STATE = window.NM_OOCV_RUNNER_STATE || {};
   let SELECTED_ANALYSIS = finiteIndex(STATE.selectedAnalysisIndex);
   let SELECTED_OOCV = null;
-  let GRID_ACT = gridForAnalysis(SELECTED_ANALYSIS);
+  let GRID_ACT = [];
   let MANUAL_FILES = {oocvDataMasterFile:'',oocvDataFiles:[]};
   let MANUAL_FILE_LIST = null;
   const reconcileGrid = window.NMRuntimeGridPicker.reconciler([SELECTED_ANALYSIS]);
@@ -175,11 +175,6 @@
     const prefix=`No OOCV/application dataset is suitable for ${a.id||`Analysis ${a.index}`}.`;
     return firstBlocker ? `${prefix} ${firstBlocker.message}` : `${prefix} The required analysis modalities are not available in a compatible completed OOCV container.`;
   }
-  function gridForAnalysis(index){
-    const a=analysisByIndex(index);
-    return a && Array.isArray(a.GridAct) ? a.GridAct : [];
-  }
-
 
   function renderDatasetSelector(){
     const selectable=reconcileOOCVSelection(false);
@@ -334,7 +329,6 @@
       host.innerHTML='<div class="empty">Select a trained analysis with a CV2 grid.</div>';
       return;
     }
-    GRID_ACT = reconcileGrid(GRID_ACT, {visible:true, ix:Number(a.ix), jx:Number(a.jx), GridAct:a.GridAct}, [SELECTED_ANALYSIS]);
     const n=selectedCount(GRID_ACT), executable=selectedCount(effectiveGrid());
     window.NMRuntimeGridPicker.renderSummary(host, {
       ix:a.ix, jx:a.jx, selectedCount:n, executableCount:executable,
@@ -396,6 +390,8 @@
   }
 
   function renderRunState(){
+    const a=analysisByIndex(SELECTED_ANALYSIS);
+    GRID_ACT = a ? reconcileGrid(GRID_ACT, {visible:true, ix:Number(a.ix), jx:Number(a.jx), GridAct:a.GridAct}, [SELECTED_ANALYSIS]) : [];
     const v=validateRunState(), running=RUNTIME_JOB_ACTIVE, editing=!!ACTIVE_APPLICATION_PREPROC;
     const run=el('runOOCV'), gen=el('generateRuntimeScript'), hint=el('runHint'), finish=el('finish');
     const selectionReady=hasSelectedAdmissibleOOCV();
