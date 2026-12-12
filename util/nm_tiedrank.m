@@ -62,11 +62,7 @@ xLen = numel(x) - numNaNs;
 
 if bidirectional
     % Use ranks counting from both low and high ends
-    if mod(xLen,2)==0
-        ranks = [(1:xLen/2), (xLen/2:-1:1), NaN(1,numNaNs)]';
-    else
-        ranks = [(1:(xLen+1)/2), ((xLen-1)/2:-1:1), NaN(1,numNaNs)]';
-    end         
+    ranks = [min(1:xLen,xLen:-1:1), NaN(1,numNaNs)]';
 else
     % Use ranks counting from low end
     ranks = [1:xLen NaN(1,numNaNs)]';
@@ -84,29 +80,18 @@ end
 
 % Adjust for ties.  Avoid using diff(sx) here in case there are infs.
 ties = (sx(1:xLen-1) == sx(2:xLen));
-tieloc = [find(ties); xLen+2];
-maxTies = numel(tieloc);
-
-tiecount = 1;
-while (tiecount < maxTies)
-    tiestart = tieloc(tiecount);
-    ntied = 2;
-    while(tieloc(tiecount+1) == tieloc(tiecount)+1)
-        tiecount = tiecount+1;
-        ntied = ntied+1;
-    end
-
+edges = diff(double([false; ties; false]));
+starts = find(edges == 1);
+stops = find(edges == -1);
+for k = 1:numel(starts)
+    tiestart = starts(k);
+    ntied = stops(k) - tiestart + 1;
     if tieflag
-        n2minusn = ntied*(ntied-1);
-        tieadj = tieadj + [n2minusn/2; n2minusn*(ntied-2); n2minusn*(2*ntied+5)];
+        tieadj = tieadj + ntied*(ntied-1)*[1/2; ntied-2; 2*ntied+5];
     else
         tieadj = tieadj + ntied*(ntied-1)*(ntied+1)/2;
     end
-    
-    % Compute mean of tied ranks
-    ranks(tiestart:tiestart+ntied-1) = ...
-                  sum(ranks(tiestart:tiestart+ntied-1)) / ntied;
-    tiecount = tiecount + 1;
+    ranks(tiestart:stops(k)) = sum(ranks(tiestart:stops(k))) / ntied;
 end
 
 % Broadcast the ranks back out, including NaN where required.

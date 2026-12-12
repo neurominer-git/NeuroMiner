@@ -72,7 +72,7 @@ if strcmpi(outType,'scalar')
                 error('nk_RegAmbig: mode=''corr'' requires tE as N×1 target.');
             end
             ens = nm_nanmean(sE,2);
-            c   = corr(ens, double(tE(:)), 'type','Pearson', 'rows','pairwise');
+            c   = nm_corr(ens,double(tE(:)),'pearson','pairwise');
             if ~isfinite(c), c = 0; end
             out = 1 - abs(c);           % higher = worse corr (more “diverse” wrt target)
 
@@ -82,7 +82,7 @@ if strcmpi(outType,'scalar')
                 error('nk_RegAmbig: residual-* modes require tE as N×1 target.');
             end
             E = bsxfun(@minus, double(tE(:)), sE);     % residuals N×M
-            C = corr(E, 'rows','pairwise');            % [-1,1], NaN-safe
+            C = nm_corr(E,E,'pearson','pairwise');            % [-1,1], NaN-safe
             C(~isfinite(C)) = 0;
             % turn into a diversity-like scalar: mean(1 - |corr|) off-diagonal
             mask = ~eye(M);
@@ -112,7 +112,7 @@ else
             R = R ./ (d*d.');                % correlation-like; diag ~ 1
 
         case 'residual-corr'
-            R = corr(E, 'rows','pairwise');  % in [-1,1]
+            R = nm_corr(E,E,'pearson','pairwise');  % in [-1,1]
             R(~isfinite(R)) = 0;
             R = max(R,0);                    % keep redundancy only (positive corr)
 

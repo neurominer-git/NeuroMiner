@@ -72,7 +72,8 @@ classdef NMVisRunnerUI
                 defs = struct('import_finished',false,'analyses_locked',false);
                 workflow = struct('ok',false,'message','NMStatusGuardTools is not available.');
             end
-            vis = NMVisRuntimeTools.uiState(NM, struct('deferArtifactScan',deferArtifactScan));
+            opts.deferArtifactScan = deferArtifactScan;
+            vis = NMVisRuntimeTools.uiState(NM, opts);
             state = struct();
             state.page = 'vis_runner';
             state.defs = defs;
@@ -142,20 +143,27 @@ classdef NMVisRunnerUI
                 case {'vis_runner_refresh','vis_runner_state'}
                     handled = true;
                     [sessionNM, ok] = NMDataIOUI.loadSessionNM(NM, tmpDir); if ~ok, sessionNM = NM; end
-                    state = NMVisRunnerUI.stateFromNM(sessionNM, ctx);
+                    plan = NMVisRunnerUI.requestPlan(req);
+                    state = NMVisRunnerUI.stateFromNM(sessionNM, ctx, struct('options',NMVisRunnerUI.optionsFromPlan(plan)));
                     out = struct('ok',true,'message','Visualization runner state refreshed.','operation',op,'state',state);
                 case {'vis_runner_refresh_light','vis_runner_state_light'}
                     handled = true;
                     [sessionNM, ok] = NMDataIOUI.loadSessionNM(NM, tmpDir); if ~ok, sessionNM = NM; end
                     state = NMVisRunnerUI.stateFromNM(sessionNM, ctx, struct('deferArtifactScan',true));
                     out = struct('ok',true,'message','Analyses loaded. VISdatamat availability is still being resolved.','operation',op,'state',state);
-                case {'vis_runner_pick_artifact'}
+                case {'vis_runner_map_artifacts'}
                     handled = true;
                     [sessionNM, ok] = NMDataIOUI.loadSessionNM(NM, tmpDir); if ~ok, sessionNM = NM; end
                     try
-                        out = NMVisRunnerUI.pickVISDataFile(sessionNM, req);
+                        plan = NMVisRunnerUI.requestPlan(req);
+                        idx = plan.analysisIndices;
+                        validateattributes(idx,{'numeric'},{'scalar','integer','positive'});
+                        spec = NMVisRunnerUI.buildVisualizeSpec(sessionNM,plan,NMVisRunnerUI.optionsFromPlan(plan),idx,false,1);
+                        spec.requireComplete = false;
+                        [~,report] = NMRunTools.resolveVISDataMat(sessionNM,idx,spec);
+                        out = struct('ok',true,'GridAct',report.availableGrid);
                     catch ME % nm2-allow: NMUIErrorTools preserves MATLAB exception details in this service response
-                        out = NMUIErrorTools.exceptionStruct(ME, op, 'Selecting a VISdatamat file failed.', 2);
+                        out = NMUIErrorTools.exceptionStruct(ME, op, 'Mapping selected VISdatamats to CV2 partitions failed.', 2);
                     end
                 case {'vis_runner_run'}
                     handled = true;
@@ -166,7 +174,7 @@ classdef NMVisRunnerUI
                         plan = NMVisRunnerUI.attachRuntimeProgressContext(plan, req, tmpDir);
                         [sessionNM, runOut] = NMVisRunnerUI.runVisualization(sessionNM, plan);
                         NMDataIOUI.saveSessionNM(sessionNM, tmpDir);
-                        state = NMVisRunnerUI.stateFromNM(sessionNM, ctx);
+                        state = NMVisRunnerUI.stateFromNM(sessionNM, ctx, struct('options',NMVisRunnerUI.optionsFromPlan(plan)));
                         out = struct('ok',true,'message',runOut.message,'operation',op,'state',state,'result',runOut);
                     catch ME % nm2-allow: Runtime progress is closed and NMUIErrorTools reports the caught exception
                         NMVisRunnerUI.failRuntimeProgressIfPresent(plan, ME, 'Visualization progress failed.');
@@ -546,21 +554,6 @@ classdef NMVisRunnerUI
             if isstruct(workflow) && isfield(workflow,'message') && ~isempty(workflow.message) && n<1
                 msg = sprintf('%s %s', msg, char(string(workflow.message)));
             end
-        end
-        function out = pickVISDataFile(~, ~)
-            % Deprecated: runner pages now use /api/pickpath directly so the
-            % OS-native picker supports multi-file selection and shared bridge
-            % behavior.
-            out = struct('ok',false,'message','Manual VISdata artifact selection is handled by the browser OS file picker (/api/pickpath).', ...
-                'cancelled',false,'deprecated',true);
-        end
-
-        function filters = visFilters(dataId)
-            rows = {};
-            if ~isempty(dataId), rows(end+1,:) = {sprintf('*VISdatamat*ID%s*.mat', dataId), 'Matching CV2-level VISdatamat for this NM.id'}; end %#ok<AGROW>
-            rows(end+1,:) = {'*VISdatamat*.mat','CV2-level VISdatamat MAT files'};
-            rows(end+1,:) = {'*.mat','All MAT files'};
-            filters = rows;
         end
         function v = requestChar(req, field, default)
             if nargin < 3, default = ''; end

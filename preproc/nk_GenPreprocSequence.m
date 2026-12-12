@@ -614,7 +614,7 @@ if isfield(TemplParam,'ACTPARAM')
                         
                     end
                     if ~isempty(SrcParam.covars_oocv)
-                        if iscell(SrcParam.covars)
+                        if iscell(SrcParam.covars_oocv)
                             for n=1:numel(SrcParam.covars_oocv)
                                 InputParam.P{ac}.sTsInd{tscnt+n} = SrcParam.covars_oocv{n}( : , TemplParam.ACTPARAM{ac}.sIND );   
                                 InputParam.P{ac}.dTsInd{tscnt+n} = SrcParam.covars_oocv{n}( : , TemplParam.ACTPARAM{ac}.dIND );

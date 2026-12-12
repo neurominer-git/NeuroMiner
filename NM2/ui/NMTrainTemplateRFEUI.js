@@ -105,8 +105,6 @@
     if(r.Filter.SubSpaceFlag===undefined)r.Filter.SubSpaceFlag=1; if(r.Wrapper.SubSpaceFlag===undefined)r.Wrapper.SubSpaceFlag=0;
     if(r.Filter.SubSpaceStrategy===undefined)r.Filter.SubSpaceStrategy=1; if(r.Filter.SubSpaceCrit===undefined)r.Filter.SubSpaceCrit=0;
     if(r.Wrapper.SubSpaceStrategy===undefined)r.Wrapper.SubSpaceStrategy=1; if(r.Wrapper.SubSpaceCrit===undefined)r.Wrapper.SubSpaceCrit=0;
-    if(!r.Filter.EnsembleStrategy)r.Filter.EnsembleStrategy={}; if(!r.Wrapper.EnsembleStrategy)r.Wrapper.EnsembleStrategy={};
-    if(!r.CV2Class.EnsembleStrategy)r.CV2Class.EnsembleStrategy={};
     r.Filter.EnsembleStrategy=ensureBoosting(r.Filter.EnsembleStrategy);
     r.Wrapper.EnsembleStrategy=ensureBoosting(r.Wrapper.EnsembleStrategy);
     r.CV2Class.EnsembleStrategy=ensureBoosting(r.CV2Class.EnsembleStrategy);
@@ -147,7 +145,6 @@
    * It is a normalization helper that makes heterogeneous backend/browser values safe for downstream UI rendering.
    */
   function normalizeEnsemble(E,mode){
-    E=ensureBoosting(E);
     let cm=Number(E.ConstructMode||0); if(![0,1,2,4,5].includes(cm))cm=0; E.ConstructMode=cm;
     if(E.DivCrit===undefined||E.DivCrit===null||E.DivCrit==='')E.DivCrit=2;
     E.DivCrit=Number(E.DivCrit);
@@ -183,9 +180,9 @@
    * It is a normalization helper that makes heterogeneous backend/browser values safe for downstream UI rendering.
    */
   function normalize(r){
-    r=ensure(r);
     if(!bool(r.Filter.flag))r.Filter.PFE.flag=0;
     if(!bool(r.Wrapper.flag))r.Wrapper.PFE.flag=0;
+    r.Wrapper.optflag=bool(r.Wrapper.flag)?r.Wrapper.optflag:2;
     if(r.rfePFEEligibility && !r.rfePFEEligibility.eligible){r.Filter.PFE.flag=0;r.Wrapper.PFE.flag=0;}
     const filterEnsembleActive=bool(r.Filter.flag)&&bool(r.Filter.SubSpaceFlag);
     if(!filterEnsembleActive)r.Wrapper.SubSpaceFlag=0;

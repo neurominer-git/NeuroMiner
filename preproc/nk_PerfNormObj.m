@@ -40,11 +40,16 @@ function [sY, IN] = PerfNormObj(Y, IN, VERBOSE)
 % Zero-out non-finite features 
 if ~isfield(IN,'zerooutflag') || isempty(IN.zerooutflag), IN.zerooutflag = 1;  end
 if ~isfield(IN,'indY'), IN.indY = true(size(Y,1),1); end
-if size(IN.indY,2) < 2 && ~islogical(IN.indY)
-    IN.indY = nk_MakeDummyVariables(IN.indY); 
+if size(IN.indY,2) < 2 && ~islogical(IN.indY)   
+    groups = unique(rmmissing(IN.TrInd),'stable');
+    IN.indY = IN.indY == groups(:)';
+    if any(~any(IN.indY,2))
+        error('nk_PerfNormObj:UnknownGroup', ...
+            'Normalization requires reference means for all application groups. At least one group is absent from the training reference population or has a missing group identifier.');
+    end
 end
 
-nInd = find(any(IN.indY)); nG = numel(nInd); nX = size(IN.indY,2);
+nInd = find(any(IN.indY,1)); nG = numel(nInd); nX = size(IN.indY,2);
 
 if ~isfield(IN,'meanY') || isempty(IN.meanY)
     IN.meanY = zeros(nX,size(Y,2));
@@ -75,14 +80,16 @@ if ~meanexist, IN.meanY = IN.meanY(:,IN.indL); end
 Y = Y(:,IN.indL);
 sY = zeros(size(Y));
 
+missingGroups = setdiff(nInd,find(any(IN.meanY,2)));
+if ~isempty(missingGroups)
+    error('nk_PerfNormObj:MissingGroupMean', ...
+        'Normalization parameters unavailable for group column(s) %s. Check group representation in the training partition.', mat2str(missingGroups));
+end
+
 for i=1:nG
-    if ~any(IN.meanY(nInd(i),:)) && nG == 1
-        IN.meanY = mean(Y);
-        sY = (Y*100./repmat(IN.meanY,size(Y,1),1))-100;
-    else
-        % Normalize single subject data of group to group mean
-        sY(IN.indY(:,nInd(i)),:) = (Y(IN.indY(:,nInd(i)),:)*100./repmat(IN.meanY(nInd(i),:),sum(IN.indY(:,nInd(i))),1)) - 100;
-    end
+    % Normalize single subject data of group to group mean
+    sY(IN.indY(:,nInd(i)),:) = ...
+        Y(IN.indY(:,nInd(i)),:)*100./IN.meanY(nInd(i),:) - 100;
 end
 
 [ sY, IN ] = nk_PerfZeroOut(sY, IN);

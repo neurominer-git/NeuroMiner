@@ -1,4 +1,4 @@
-function pdf = stdnormal_pdf (x)
+function pdf = nm_stdnormal_pdf (x)
 % STDNORMAL_PDF  PDF of the standard normal distribution
 %  PDF = stdnormal_pdf(X)
 %  For each element of X, compute the PDF of the standard normal
@@ -31,17 +31,6 @@ function pdf = stdnormal_pdf (x)
 	    error('stdnormal_pdf: you should provide one argument');
 	  end
 	
-	  sz = size(x);
-	  pdf = zeros (sz);
-	
-	  k = find (isnan (x));
-	  if (any (k))
-	    pdf(k) = NaN;
-	  end
-	
-	  k = find (~isinf (x));
-	  if (any (k))
-	    pdf (k) = (2 * pi)^(- 1/2) * exp (- x(k) .^ 2 / 2);
-	  end
+	  pdf = double((2 * pi)^(-1/2) * exp(-x.^2/2));
 	
 	end

@@ -292,7 +292,7 @@ while maxK > minK
             end
 
             % Rank weights from this iteration based on RAW candidate scores
-            ranks = tiedrank(-val);                        % 1 = best position
+            ranks = nm_tiedrank(-val);                        % 1 = best position
             w_ts  = ranks(ind(rind)) / numel(val);         % weights for accepted positions
 
             % For each accepted "position", update each class separately

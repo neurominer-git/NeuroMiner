@@ -6,14 +6,16 @@ if ~isfield(model,'w')
 else
     w   = model.w';
 end
-X       = Y;
-[r,c]   = size(Y);
-J       = ones(r,1);
-K       = X*X';
+J       = ones(size(Y,1),1);
+K       = Y*Y';
 Z       = inv(K)+(inv(K)*J*inv(-J'*inv(K)*J)*J'*inv(K));
-C       = X'*Z;
+C       = Y'*Z;
 SD      = sqrt(sum(C.^2,2)*(4*p-4*p^2));
 mean_w  = sum(C,2)*(2*p-1);
-p_map   = 2*normcdf(-abs(w-mean_w),zeros(size(w)),SD);
+[err,w,mean_w,SD] = common_size(w,mean_w,SD);
+assert(err == 0, 'Analytical p-values require compatible weight and feature dimensions.');
+d       = abs(w-mean_w);
+p_map   = erfc((d./SD)/sqrt(2));
+p_map(SD == 0 & d == 0) = 2;
 
 end

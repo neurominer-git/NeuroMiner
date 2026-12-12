@@ -129,5 +129,10 @@
     return {update, getPaths:() => paths.slice(), setPaths, clear};
   }
 
-  window.NMManualArtifactFileList = {create:create, uniquePaths:uniq};
+  async function mappedGrid(service, operation, plan, grid){
+    const result = await service({operation,plan});
+    if(!result.ok) throw new Error(result.message);
+    return window.NMRuntimeGridPicker.normalizeGrid(grid.ix,grid.jx,result.GridAct);
+  }
+  window.NMManualArtifactFileList = {create:create, uniquePaths:uniq, mappedGrid};
 })();

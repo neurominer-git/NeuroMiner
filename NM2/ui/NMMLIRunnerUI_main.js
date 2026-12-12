@@ -281,7 +281,7 @@
       paths,
       title:'MLIdatamat master / CV2 MLIdatamat override files',
       emptyText:'No MLIdatamat artifact selected yet. Use Pick file(s)… to add files.',
-      onChange:(nextPaths)=>{ MANUAL_FILES = mliArtifactFileSpec(nextPaths); renderOptions(); refresh(); if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged(); }
+      onChange:nextPaths=>applyManualFiles(nextPaths).catch(err=>{renderOptions();setMsg(err.message,'danger');})
     };
     if(window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.create === 'function'){
       if(!MANUAL_FILE_LIST){
@@ -413,6 +413,7 @@
    * It is a browser rendering helper: it updates DOM or SVG state from already retrieved NeuroMiner payloads and does not define new scientific results.
    */
   function renderRunState(){
+    el('pickArtifactFile').disabled = RUNTIME_JOB_ACTIVE || manualMode() === 'none' || SELECTED.size !== 1 || (STATE.oocvMode && !eligibleOOCV().some(c=>Number(c.index)===SELECTED_OOCV));
     const hint = el('runHint'); const run = el('runMLI'); const gen = el('generateRuntimeScript');
     const v = validateRunState();
     const running = RUNTIME_JOB_ACTIVE;
@@ -605,20 +606,28 @@
    * It belongs to the browser/MATLAB bridge path and must keep request payloads aligned with the MATLAB service contract.
    * Side effects: may send a request to the local MATLAB bridge and update browser-side UI state from the response.
    */
-  async function refresh(light=false){
+  async function refresh(light=false, paths=null){
     const plan = collectPlan();
     plan.gridAction = GRID_ACT;
+    if(paths) plan.options.manualFiles = mliArtifactFileSpec(paths);
     const out = await matlabService({operation:light?'mli_runner_refresh_light':'mli_runner_refresh',plan});
     if(out && out.ok && out.state){
+      if(paths && (manualMode() !== plan.options.manualArtifactMode || SELECTED.size !== 1 || !SELECTED.has(Number(plan.analysisIndices[0])) || (STATE.oocvMode && SELECTED_OOCV !== plan.oocvIndex))) return;
       STATE = out.state;
       if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number));
       SELECTION_LOADED = true;
+      if(paths) MANUAL_FILES = plan.options.manualFiles;
+      if(paths && paths.length){
+        const grid = sameSelectedGrid();
+        GRID_ACT = window.NMRuntimeGridPicker.normalizeGrid(grid.ix,grid.jx,artifactSummaryForIndex(Array.from(SELECTED)[0]).availableGrid);
+      }
       ANALYSIS_SELECTOR = null;
       GRID_PICKER = null;
       renderAll();
       if(!light && STATE.oocvMode && SELECTED_OOCV && SELECTED_OOCV !== STATE.options.oocvIndex)
         await refresh();
     }
+    else if(paths) throw new Error(serviceMessage(out,'Manual artifact mapping failed.'));
     else setMsg(serviceMessage(out, light?'Analysis-list refresh failed.':'Refresh failed.'), serviceSeverity(out, 'danger'));
   }
 
@@ -661,10 +670,14 @@
    * It belongs to the browser/MATLAB bridge path and must keep request payloads aligned with the MATLAB service contract.
    * Side effects: may send a request to the local MATLAB bridge and update browser-side UI state from the response.
    */
+  async function applyManualFiles(paths){
+    await refresh(false,paths);
+    window.NMRunnerStateManager.markChanged();
+  }
   async function pickArtifact(){
     const sel = selectedAnalyses();
     if(sel.length !== 1){ setMsg('Manual MLIdatamat artifact override is available for one selected analysis at a time.', 'warning'); return; }
-    const a = sel[0];
+    const a = sel[0], oocvIndex = SELECTED_OOCV;
     const summary = artifactSummaryForIndex(a.index) || {};
     const id = cleanDataId(summary.dataId || a.id || '');
     const initial = summary.inputDir || a.rootdir || '';
@@ -673,14 +686,8 @@
     const out = await postJson('/api/pickpath', {kind:'file', multiple:true, initial, filter, title, timeout:600});
     const picked = arr(out && (out.paths || out.files || out.path || out.file)).filter(Boolean);
     if(picked.length){
-      const current = manualMLIPaths();
-      const paths = window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.uniquePaths === 'function' ?
-        window.NMManualArtifactFileList.uniquePaths(current.concat(picked)) : current.concat(picked);
-      MANUAL_FILES = mliArtifactFileSpec(paths);
-      if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged();
-      const m = el('manualArtifactMode'); if(m) m.value = 'mlidatamat';
-      renderOptions();
-      await refresh();
+      if(manualMode() === 'none' || SELECTED.size !== 1 || !SELECTED.has(Number(a.index)) || oocvIndex !== SELECTED_OOCV) return;
+      await applyManualFiles(window.NMManualArtifactFileList.uniquePaths(manualMLIPaths().concat(picked)));
     }
   }
 
@@ -730,7 +737,8 @@
    */
   function bind(){
     const f = el('finish'); if(f) f.addEventListener('click', () => finish().catch(e => setMsg(e.message,'error')));
-    ['operationMode','manualArtifactMode','overwriteExisting','overwritePermutations','recomputeEstimates','saveParameters','loadParameters','saveCV1','writeRelevanceMaps','surfaceExportFormat','sampleMode','sampleIDs'].forEach(id => { const x=el(id); if(x) x.addEventListener(id === 'sampleIDs' ? 'input' : 'change', renderOptions); });
+    ['operationMode','overwriteExisting','overwritePermutations','recomputeEstimates','saveParameters','loadParameters','saveCV1','writeRelevanceMaps','surfaceExportFormat','sampleMode','sampleIDs'].forEach(id => { const x=el(id); if(x) x.addEventListener(id === 'sampleIDs' ? 'input' : 'change', renderOptions); });
+    el('manualArtifactMode').addEventListener('change',()=>{ renderOptions(); refresh().catch(err=>setMsg(err.message,'danger')); });
     const p = el('pickArtifactFile'); if(p) p.addEventListener('click', () => pickArtifact().catch(e => setMsg(e.message,'error')));
     const run = el('runMLI'); if(run) run.addEventListener('click', () => runMLI().catch(e => setMsg(e.message,'error')));
     const gen = el('generateRuntimeScript'); if(gen) gen.addEventListener('click', () => generateRuntimeScript().catch(e => setMsg(e.message,'error')));

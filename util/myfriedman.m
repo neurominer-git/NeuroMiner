@@ -120,20 +120,18 @@ clear args default nu
 
 %Input error handling
 [b,k]=size(x);
-R=zeros(b,k); ties=zeros(b/reps,1); z=1; %array preallocation
+R=zeros(b,k);
+ties = false;
 
 for I=1:reps:b
     % Keep REPS rows and transform them into an array
     S=reshape(x(I:I+reps-1,:),1,k*reps); 
     % Rank the values
-    [Sr,ts]=tiedrank(S);
+    [Sr,ts]=nm_tiedrank(S);
     % Reshape the S array into REPSxk matrix and assign it to the proper R
     % slice.
     R(I:I+reps-1,:)=reshape(Sr,reps,k);
-    if ts % check for ties
-        ties(z)=1;
-    end
-    z=z+1;
+    ties = ties || ts ~= 0;
 end
 T=sum(R); %The observed sum of ranks for each treatment
 Te=b*(k*reps+1)/2; %The expected value of ranks sum under Ho
@@ -144,17 +142,17 @@ A=sum(sum(R.^2));
 C=N*reps^2*(k*reps+1)^2/4;
 dAC=A-C;
 %T1 is the chi square approximation...
-if any(ties) %...with ties
+if ties %...with ties
     T1=(k-1)*Tx/dAC;
 else %...without ties
     T1=12*Tx/(N*reps^2*(k*reps+1));
 end
 df=k-1; %chi-square degrees of freedom
-P1=1-chi2cdf(T1,df);  %probability associated to the Chi-squared-statistic.
+P1=1-nm_gamcdf(T1,df/2,2);  %probability associated to the Chi-squared-statistic.
 db=b-1;
 T2=db*T1/(b*df-T1); %Transform chi-square into F
 dfd=df*db; %denominator degrees of freedom
-P2=1-fcdf(T2,df,dfd);  %probability associated to the F-statistic.
+P2=1-nm_fcdf(T2,df,dfd);  %probability associated to the F-statistic.
 flag=0;
 
 %display results
@@ -208,7 +206,7 @@ if flag
     disp('POST-HOC MULTIPLE COMPARISONS')
     disp(tr)
     tmp=repmat(T,k,1); Rdiff=abs(tmp-tmp'); %Generate a matrix with the absolute differences among ranks
-    cv=tinv(1-alpha/2,dfd)*realsqrt(2*(b*A-sum(T.^2))/dfd); %critical value
+    cv=nm_tinv(1-alpha/2,dfd)*realsqrt(2*(b*A-sum(T.^2))/dfd); %critical value
     mc=Rdiff>cv; %Find differences greater than critical value
     %display results
     fprintf('Critical value: %0.4f\n',cv)

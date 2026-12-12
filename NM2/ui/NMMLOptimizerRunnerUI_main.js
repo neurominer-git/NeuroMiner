@@ -752,17 +752,6 @@
     return ['none','preproc','datamat','results'];
   }
   /**
-   * modeForAnalysis  Provide the mode for analysis helper used by machine-learning optimization runner page.
-   * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function modeForAnalysis(a, gridInfo){
-    const mm = manualMode();
-    if(mm && mm !== 'none') return mm;
-    const mode = currentMode();
-    if(mode === 'auto') return resolveAutoModeForSelection(gridInfo || sameSelectedGrid()).mode;
-    return mode;
-  }
-  /**
    * clearManualFiles  Clear the manual files UI state, cache or rendered content.
    * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
    */
@@ -790,13 +779,6 @@
     x.value = current;
     if(!allowed.includes(LAST_MANUAL_MODE)) LAST_MANUAL_MODE = current;
     return current;
-  }
-  /**
-   * syncManualModeToOperationMode  Synchronize the manual mode to operation mode browser state with related controls.
-   * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function syncManualModeToOperationMode(){
-    return updateManualModeDropdown();
   }
   /**
    * artifactItem  Provide the artifact item helper used by machine-learning optimization runner page.
@@ -925,14 +907,6 @@
     return {ok:usable, known:false, selected, overlap:usable ? Math.max(1, selected) : 0, missing:0, mask:null, mode:modeStr};
   }
 
-  /**
-   * allAnalysesHaveArtifact  Provide the all analyses have artifact helper used by machine-learning optimization runner page.
-   * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function allAnalysesHaveArtifact(mode){
-    const sel = selectedAnalyses();
-    return sel.length > 0 && sel.every(a => artifactUsableForMode(a, mode));
-  }
 
   /**
    * resolveAutoModeForSelection  Resolve the auto mode for selection value from UI state, payload metadata or defaults.
@@ -941,7 +915,14 @@
   function resolveAutoModeForSelection(gridInfo){
     const sel = selectedAnalyses();
     if(!sel.length) return {ok:false, mode:'scratch', message:'Select at least one executable analysis.', coverage:null};
-    if(allAnalysesHaveArtifact('results')){
+    const overwrite = el('overwriteExisting').checked;
+    if(overwrite){
+      const scratch = sel.filter(a => overwriteStageForAnalysis(a,gridInfo) === 'scratch');
+      const blocked = scratch.map(scratchSelectionStatus).find(status => !status.ok);
+      if(blocked) return {ok:false, mode:'scratch', message:blocked.message, coverage:null};
+      return {ok:true, mode:scratch.length ? 'scratch' : 'preproc', message:'Ready: Auto will retrain from PreprocData where complete, otherwise from scratch.', coverage:null};
+    }
+    if(sel.every(a => artifactUsableForMode(a, 'results'))){
       return {ok:true, mode:'results', message:'Ready: Auto will reuse available CVresults artifacts.', coverage:null};
     }
     for(const candidate of ['datamat','preproc']){
@@ -954,11 +935,17 @@
         return {ok:true, mode:candidate, message:msg, coverage:cov};
       }
     }
-    const bad = sel.find(a => !scratchAllowed(a));
-    if(bad){
-      return {ok:false, mode:'scratch', message:stackingSelectionStatus(bad).message, coverage:null};
-    }
+    const blocked = sel.map(scratchSelectionStatus).find(status => !status.ok);
+    if(blocked) return {ok:false, mode:'scratch', message:blocked.message, coverage:null};
     return {ok:true, mode:'scratch', message:'Ready: Auto will train from scratch/resume for the selected CV2 partitions.', coverage:null};
+  }
+
+  function overwriteStageForAnalysis(a,gridInfo){
+    const item = artifactItemForMode(a,'preproc');
+    if(!gridInfo.visible || !arr(item.cellAvailableMask).length) return item.available ? 'preproc' : 'scratch';
+    const mask = window.NMRuntimeGridPicker.commonGrid([{index:a.index,gridAct:item.cellAvailableMask}],gridInfo.ix,gridInfo.jx);
+    const cov = gridMaskOverlapStats(mask,gridInfo);
+    return cov.selected > 0 && !cov.missing ? 'preproc' : 'scratch';
   }
 
   /**
@@ -987,12 +974,13 @@
    */
   function artifactAvailable(a, mode){ return artifactUsableForMode(a, mode); }
   /**
-   * stackingSelectionStatus  Provide the stacking selection status helper used by machine-learning optimization runner page.
+   * scratchSelectionStatus  Check fusion and first-tier stacking prerequisites for scratch training.
    * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
    */
-  function stackingSelectionStatus(a){
-    const S = (a && a.artifactSummary && a.artifactSummary.stacking) || {};
-    if(!S.enabled) return {ok:true, message:'Not a stacking analysis.'};
+  function scratchSelectionStatus(a){
+    if(a.artifactSummary.scratchRequiresPreproc) return {ok:false, message:'Multi-modality fusion requires PreprocData covering the selected CV2 partitions before fresh ML training.'};
+    const S = a.artifactSummary.stacking;
+    if(!S.enabled) return {ok:true, message:'Scratch input ready.'};
     const mask = arr(S.cellAvailableMask).map(row => arr(row).map(Boolean));
     const gridInfo = sameSelectedGrid();
     if(!mask.length || !mask[0] || !mask[0].length || !gridInfo.visible){
@@ -1014,14 +1002,6 @@
       return {ok:false, message:`Stacking first-tier CVdatamat inputs are missing for ${missing}/${selected} selected CV2 partitions. Select only complete CV2 partitions or generate the missing first-tier CVdatamats first.`};
     }
     return {ok:true, message:`Stacking first-tier CVdatamat inputs are complete for ${selected}/${selected} selected CV2 partitions.`};
-  }
-  /**
-   * scratchAllowed  Return whether the selected analysis has every external scratch prerequisite.
-   * Ordinary analyses materialize their stream/preprocessing context in MATLAB and are always eligible.
-   * Stacking alone depends on pre-existing first-tier CVdatamats for the selected CV2 cells.
-   */
-  function scratchAllowed(a){
-    return !a || !a.isStackingAnalysis || stackingSelectionStatus(a).ok;
   }
   /**
    * manualOverrideActive  Provide the manual override active helper used by machine-learning optimization runner page.
@@ -1079,11 +1059,9 @@
       message = auto.message || message;
     }
 
-    if(eff === 'scratch'){
-      const bad = sel.find(a => !scratchAllowed(a));
-      if(bad){
-        return {ok:false, message:stackingSelectionStatus(bad).message};
-      }
+    if(eff === 'scratch' && mode !== 'auto'){
+      const blocked = sel.map(scratchSelectionStatus).find(status => !status.ok);
+      if(blocked) return {ok:false, message:blocked.message};
     }
 
     if(['preproc','datamat','results'].includes(eff) && !manualOverrideActive()){
@@ -1105,7 +1083,7 @@
       message = `Ready: selected CV2 partitions will be intersected with the manually selected ${modeLabel(eff)} artifacts where partition indices can be resolved.`;
     }
 
-    const needsOverwrite = sel.some(a => !!a.requiresOverwrite && modeForAnalysis(a, gridInfo) === 'scratch');
+    const needsOverwrite = eff === 'scratch' && sel.some(a => !!a.requiresOverwrite);
     const overwrite = !!(el('overwriteExisting') && el('overwriteExisting').checked);
     if(needsOverwrite && !overwrite) return {ok:false, message:'At least one selected scratch/resume run already contains trained results. Select overwrite to recompute from scratch.'};
     return {ok:true, message};
@@ -1123,18 +1101,19 @@
     if(window.NMAnalysisCardSelector && typeof window.NMAnalysisCardSelector.create === 'function'){
       const selected = window.NMAnalysisCardSelector.eligibleSelection(a, Array.from(SELECTED));
       SELECTED = new Set(selected);
+      const emptyText = analysisEmptyText('No analyses are configured. Create an analysis first.');
       if(!ANALYSIS_SELECTOR){
         ANALYSIS_SELECTOR = window.NMAnalysisCardSelector.create(root, a, {
           selected,
           multiSelect:true,
           expandMode:'doubleClick',
-          emptyText:analysisEmptyText('No analyses are configured. Create an analysis first.'),
+          emptyText,
           inspectLabel:'Inspect in Analysis Manager',
           onInspect:(index)=>{ inspectInAnalysisManager(index); },
           onChange:(indices)=>{ SELECTED = new Set(indices.map(Number)); GRID_PICKER = null; renderOptions(); if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged(); }
         });
       } else {
-        ANALYSIS_SELECTOR.update(a, {selected});
+        ANALYSIS_SELECTOR.update(a, {selected, emptyText});
       }
       return;
     }
@@ -1147,17 +1126,17 @@
    * Side effects: updates DOM markup, CSS classes or control state for the active browser page.
    */
   function renderOptions(){
-    syncManualModeToOperationMode();
+    updateManualModeDropdown();
     const sel = Array.from(SELECTED.values());
     const summary = el('selectedSummary');
     if(summary) summary.textContent = sel.length ? `${sel.length} analysis/analyses selected` : 'No analysis selected';
     const debug = el('debugOptions');
     if(debug) debug.classList.toggle('hidden', !(STATE.debugOptionsVisible === true));
     renderModeHelp();
-    renderArtifactSummary();
     renderManualArtifactSummary();
     const gridInfo = sameSelectedGrid();
     GRID_ACT = reconcileGrid(GRID_ACT, gridInfo, SELECTED);
+    renderArtifactSummary(gridInfo);
     const gridSection = el('gridSection');
     const hiddenNote = el('gridHiddenNote');
     const reason = el('gridReason');
@@ -1180,7 +1159,7 @@
     const help = el('modeHelp');
     const mode = currentMode();
     if(!help) return;
-    if(mode === 'auto') help.textContent = 'Auto selects the highest complete input stage from which the selected CV2 grid can be completed. Existing downstream artifacts are reused when overwrite is off; missing downstream artifacts are computed.';
+    if(mode === 'auto') help.textContent = 'Auto reuses available artifacts when overwrite is off. When overwrite is on, Auto uses PreprocData covering the selected grid or trains from scratch; existing CVdatamat and CVresults are not reused as inputs.';
     else if(mode === 'scratch') help.textContent = 'Compute CVdatamat and CVresults from the analysis data. With overwrite off, existing downstream files are reused and only missing selected outputs are generated.';
     else if(mode === 'preproc') help.textContent = 'Start from complete PreprocData input artifacts and complete missing downstream CVdatamat/CVresults while reusing existing outputs when overwrite is off.';
     else if(mode === 'datamat') help.textContent = 'Start from complete CVdatamat input artifacts and complete missing CVresults/aggregation while reusing existing outputs when overwrite is off.';
@@ -1192,7 +1171,7 @@
    * It is a browser rendering helper: it updates DOM or SVG state from already retrieved NeuroMiner payloads and does not define new scientific results.
    * Side effects: updates DOM markup, CSS classes or control state for the active browser page.
    */
-  function renderArtifactSummary(){
+  function renderArtifactSummary(gridInfo){
     const host = el('artifactSummary');
     if(!host) return;
     const sel = selectedAnalyses();
@@ -1223,7 +1202,7 @@
       const stackNote = stack.enabled && stack.coverageText ? ` Stacking input: ${stack.coverageText}` : '';
       const title = [stackNote, pre.reason, dat.reason, res.reason].filter(Boolean).join(' | ');
       const role = stack.enabled ? 'Stacking output' : 'Analysis';
-      rows.push(`<tr class="mlrArtifactMainRow" title="${esc(title)}"><td>${esc(role)} ${esc(a.index)}</td><td>${esc(autoTrainingStageText(a, S, rec))}</td><td>${esc(artifactStatus(res))}</td><td>${esc(artifactStatus(dat))}</td><td>${esc(artifactStatus(pre))}</td></tr>`);
+      rows.push(`<tr class="mlrArtifactMainRow" title="${esc(title)}"><td>${esc(role)} ${esc(a.index)}</td><td>${esc(autoTrainingStageText(a, S, rec, gridInfo))}</td><td>${esc(artifactStatus(res))}</td><td>${esc(artifactStatus(dat))}</td><td>${esc(artifactStatus(pre))}</td></tr>`);
     });
     host.innerHTML = `<div class="nmRuntimeArtifactTitle">ML training artifact inventory</div>` +
       `<table class="nmRuntimeArtifactTable mlrArtifactTable"><thead><tr><th>Analysis / role</th><th>Input stage</th><th>CVresults coverage</th><th>CVdatamat coverage</th><th>PreprocData coverage</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
@@ -1234,11 +1213,12 @@
    * autoTrainingStageText  Build the auto training stage text shown to users in the browser UI.
    * It supports machine-learning optimization runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
    */
-  function autoTrainingStageText(a, S, rec){
+  function autoTrainingStageText(a, S, rec, gridInfo){
     const mode = currentMode();
     const manual = manualMode();
     if(manual && manual !== 'none') return `${modeLabel(manual)} override`;
     if(mode !== 'auto') return modeLabel(mode);
+    if(el('overwriteExisting').checked) return modeLabel(overwriteStageForAnalysis(a,gridInfo)) + ' → retrain';
     const res = artifactItem(S, 'cvResults');
     const dat = artifactItem(S, 'cvDatamat');
     const pre = artifactItem(S, 'preprocData');
@@ -1272,9 +1252,7 @@
    * Side effects: updates DOM markup, CSS classes or control state for the active browser page.
    */
   function renderManualArtifactSummary(){
-    const mm = syncManualModeToOperationMode();
-    const btn = el('pickArtifactFile');
-    if(btn) btn.disabled = (mm === 'none');
+    const mm = updateManualModeDropdown();
     const s = el('manualArtifactSummary');
     if(!s) return;
     if(mm === 'none'){
@@ -1287,7 +1265,7 @@
       paths,
       title: `${modeLabel(mm)} override files`,
       emptyText: `No ${modeLabel(mm)} file selected yet. Use Pick file(s)… to add files.`,
-      onChange:(nextPaths)=>{ MANUAL_FILES = artifactFileSpec(mm, nextPaths); renderOptions(); if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged(); }
+      onChange:nextPaths=>applyManualFiles(nextPaths).catch(err=>{ renderOptions(); setMsg(err.message,'danger'); })
     };
     if(window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.create === 'function'){
       if(!MANUAL_FILE_LIST){
@@ -1358,6 +1336,7 @@
    * It is a browser rendering helper: it updates DOM or SVG state from already retrieved NeuroMiner payloads and does not define new scientific results.
    */
   function renderRunState(){
+    el('pickArtifactFile').disabled = RUNTIME_JOB_ACTIVE || manualMode() === 'none' || SELECTED.size !== 1;
     const btn = el('runMLTraining');
     const genBtn = el('generateRuntimeScript');
     const hint = el('runHint');
@@ -1412,7 +1391,7 @@
     try{
       const res = await matlabService({operation:'ml_train_runner_refresh_light', timeout:120});
       if(!res || res.ok === false) throw new Error((res && (res.message || res.error)) || 'Analysis-list refresh failed.');
-      if(res.state){ STATE = res.state; if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number)); SELECTION_LOADED = true; ANALYSIS_SELECTOR = null; GRID_PICKER = null; }
+      if(res.state){ STATE = res.state; if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number)); SELECTION_LOADED = true; GRID_PICKER = null; }
       render();
     } catch(err){ setMsg(`Analysis-list refresh failed: ${err.message || String(err)}`, 'danger'); }
   }
@@ -1426,7 +1405,7 @@
     try{
       const res = await matlabService({operation:'ml_train_runner_refresh', timeout:120});
       if(!res || res.ok === false) throw new Error((res && (res.message || res.error)) || 'Refresh failed.');
-      if(res.state){ STATE = res.state; if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number)); SELECTION_LOADED = true; ANALYSIS_SELECTOR = null; GRID_PICKER = null; }
+      if(res.state){ STATE = res.state; if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number)); SELECTION_LOADED = true; GRID_PICKER = null; }
       render();
     } catch(err){ setMsg(`Refresh failed: ${err.message || String(err)}`, 'danger'); }
   }
@@ -1456,7 +1435,6 @@
       STATE = res.state;
       if(selectionBeforeRun && selectionBeforeRun.length) preserveSelectionAfterStateUpdate(selectionBeforeRun);
       else SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number).filter(Number.isFinite));
-      ANALYSIS_SELECTOR = null;
       GRID_PICKER = null;
     }
     render();
@@ -1629,8 +1607,24 @@
    * It belongs to the browser/MATLAB bridge path and must keep request payloads aligned with the MATLAB service contract.
    * Side effects: may send a request to the local MATLAB bridge and update browser-side UI state from the response.
    */
+  async function applyManualFiles(paths){
+    const mm = manualMode(), idx = Array.from(SELECTED)[0];
+    const files = artifactFileSpec(mm, paths);
+    const grid = sameSelectedGrid();
+    if(paths.length && grid.visible){
+      const plan = currentPlan();
+      plan.options.manualFiles = files;
+      const mapped = await window.NMManualArtifactFileList.mappedGrid(matlabService,'ml_train_runner_map_artifacts',plan,grid);
+      if(manualMode() !== mm || SELECTED.size !== 1 || !SELECTED.has(idx)) return;
+      GRID_ACT = mapped;
+    }
+    MANUAL_FILES = files;
+    renderOptions();
+    if(!selectedCount(GRID_ACT) && paths.length && grid.visible) setMsg('No existing selected artifacts map to a CV2 partition.','warning');
+    window.NMRunnerStateManager.markChanged();
+  }
   async function pickArtifact(){
-    syncManualModeToOperationMode();
+    updateManualModeDropdown();
     const mm = manualMode();
     if(mm === 'none') return;
     const sel = selectedAnalyses();
@@ -1643,12 +1637,8 @@
       const res = await postJson('/api/pickpath', {kind:'file', multiple:true, initial, filter, title, timeout:600});
       const picked = arr(res && (res.paths || res.files || res.path || res.file)).filter(Boolean);
       if(!picked.length) return;
-      const current = manualPathsForMode(mm);
-      const paths = window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.uniquePaths === 'function' ?
-        window.NMManualArtifactFileList.uniquePaths(current.concat(picked)) : current.concat(picked);
-      MANUAL_FILES = artifactFileSpec(mm, paths);
-      renderOptions();
-      if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged();
+      if(manualMode() !== mm || SELECTED.size !== 1 || !SELECTED.has(Number(a.index))) return;
+      await applyManualFiles(window.NMManualArtifactFileList.uniquePaths(manualPathsForMode(mm).concat(picked)));
     } catch(err){ setMsg(`File selection failed: ${err.message || String(err)}`, 'danger'); }
   }
 
@@ -1712,7 +1702,7 @@
         if(typeof o.update==='boolean'&&el('updateExisting')) el('updateExisting').checked=o.update;
         if(typeof o.debugall==='boolean'&&el('debugAll')) el('debugAll').checked=o.debugall;
         if(typeof o.debugopt==='boolean'&&el('debugOpt')) el('debugOpt').checked=o.debugopt;
-        ANALYSIS_SELECTOR=null; GRID_PICKER=null; MANUAL_FILE_LIST=null; render();
+        GRID_PICKER=null; MANUAL_FILE_LIST=null; render();
       },
       report:(message)=>setMsg(message,'danger')
     });
@@ -1722,7 +1712,7 @@
     const f = el('finish'); if(f) f.onclick = finish;
     const run = el('runMLTraining'); if(run) run.onclick = runTraining;
     const gen = el('generateRuntimeScript'); if(gen) gen.onclick = generateScript;
-    const mode = el('operationMode'); if(mode) mode.onchange = () => { GRID_PICKER = null; syncManualModeToOperationMode(); renderOptions(); };
+    const mode = el('operationMode'); if(mode) mode.onchange = () => { GRID_PICKER = null; updateManualModeDropdown(); renderOptions(); };
     const manual = el('manualArtifactMode'); if(manual) manual.onchange = () => { const mm = manualMode(); if(mm !== LAST_MANUAL_MODE){ clearManualFiles(); LAST_MANUAL_MODE = mm; } renderOptions(); };
     const pick = el('pickArtifactFile'); if(pick) pick.onclick = pickArtifact;
     ['overwriteExisting','updateExisting','debugAll','debugOpt'].forEach(id => { const x = el(id); if(x) x.onchange = renderOptions; });

@@ -10,10 +10,6 @@ if ~exist('alternative','var') || isempty(alternative),
     error('The type of the classifier score has to be defined: ''loss'' or ''skill''');
 end
 
-if ~exist('alternative','var') || isempty(alternative),
-    alternative = 'unequal';
-end
-
 if ~exist('alpha','var') || isempty(alpha) || ~isscalar(alpha) || ~isfinite(alpha),
     alpha = 0.05;
 end
@@ -49,65 +45,52 @@ switch scoretype
 end
 
 switch mode
-    case '5x2t'        
-        mdelta_r = mean(delta,2);
-        s2_r = sum(bsxfun(@minus,delta,mdelta_r).^2,2);
-        s2 = sum(s2_r);
-        t = delta(1,1)/sqrt(s2/5);
-        
+    case {'5x2t','rkCV'}
+        if strcmp(mode,'5x2t')
+            mdelta_r = mean(delta,2);
+            s2_r = sum(bsxfun(@minus,delta,mdelta_r).^2,2);
+            s2 = sum(s2_r);
+            t = delta(1,1)/sqrt(s2/5);
+            df = 5;
+        else
+            % This is the corrected repeated CV paired t-test 
+            % which has an adjusted variance component to account for the 
+            % dependence of training and test samples in repeated k-fold CV     
+            % Define training and test sample sizes
+            n = size(L,1); n2 = n/K; n1 = n-n2;         
+            m = mean(delta(:));
+            s2 = var(delta(:));
+            t = m / sqrt( (1/(R*K) + n2/n1 ) * s2);
+            df = K;
+        end
         switch alternative
             case 'unequal'
-                p = 2*tcdf(-abs(t),5);
+                p = 2*nm_tcdf(-abs(t),df);
             case 'less'
                 % delta has a large positive value under H1
-                p = tcdf(t,5,'upper');
+                p = nm_tcdf(-t,df);
             case 'greater'
                 % delta has a large negative value under H1
-                p = tcdf(t,5);
+                p = nm_tcdf(t,df);
         end
         if nargout == 3
            stats.p = p;
            stats.t = t;
            stats.s2 = s2;
         end
-    
+
     case '5x2F'        
         mdelta_r = mean(delta,2);
         s2_r = sum(bsxfun(@minus,delta,mdelta_r).^2,2);
         s2 = sum(s2_r);
         F = sum(delta(:).^2)/(2*s2);
-        p = fcdf(F,10,5,'upper'); % computed only for 'unequal' H1
+        p = nm_fcdf(1./F,5,10); % computed only for 'unequal' H1
         if nargout == 3
            stats.p = p;
            stats.F = F;
            stats.s2 = s2;
         end
         
-    case 'rkCV' 
-         % This is the corrected repeated CV paired t-test 
-        % which has an adjusted variance component to account for the 
-        % dependence of training and test samples in repeated k-fold CV     
-        % Define training and test sample sizes
-        n = size(L,1); n2 = n/K; n1 = n-n2;         
-        m = mean(delta(:));
-        s2 = var(delta(:));
-        t = m / sqrt( (1/(R*K) + n2/n1 ) * s2);
-        switch alternative
-            case 'unequal'
-                p = 2*tcdf(-abs(t),K);
-            case 'less'
-                % delta has a large positive value under H1
-                p = tcdf(t,K,'upper');
-            case 'greater'
-                % delta has a large negative value under H1
-                p = tcdf(t,K);
-        end
-        if nargout == 3
-            stats.p = p;
-            stats.t = t;
-            stats.s2 = s2;
-        end
-
     case {'rank','rank_cardillo'}
         Cl1 = Cl1(:); Cl2 = Cl2(:);
         switch alternative

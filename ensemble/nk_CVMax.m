@@ -244,10 +244,10 @@ switch EnsStrat.ConstructMode
 
             % choose candidate: weighted rank (perf primary) inside the pool
             switch cmp
-                case 'max', rP = tiedrank(-lhE(idxPool));
-                case 'min', rP = tiedrank( lhE(idxPool));
+                case 'max', rP = nm_tiedrank(-lhE(idxPool));
+                case 'min', rP = nm_tiedrank( lhE(idxPool));
             end
-            rD = tiedrank(-lD(idxPool));
+            rD = nm_tiedrank(-lD(idxPool));
             rComb = rP + EnsStrat.EntropyWeight * rD;
             [~,iRel] = min(rComb);
             ind = idxPool(iRel);
@@ -330,10 +330,10 @@ switch EnsStrat.ConstructMode
 
             % weighted rank within the pool
             switch cmp
-                case 'max', rP = tiedrank(-lhE(idxPool));
-                case 'min', rP = tiedrank( lhE(idxPool));
+                case 'max', rP = nm_tiedrank(-lhE(idxPool));
+                case 'min', rP = nm_tiedrank( lhE(idxPool));
             end
-            rD = tiedrank(-lD(idxPool));
+            rD = nm_tiedrank(-lD(idxPool));
             rComb = rP + EnsStrat.EntropyWeight * rD;
             [~,iRel] = min(rComb);
             indRel = idxPool(iRel);

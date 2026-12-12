@@ -305,7 +305,7 @@ switch r.WeightSort
 
                     % 6.2 compute rank-based w_t per accepted candidate
                     %     ranks based on RAW marginal "val" (not penalized)
-                    ranks = tiedrank(-val);                 % 1=best, lc=worst
+                    ranks = nm_tiedrank(-val);                 % 1=best, lc=worst
                     w_ts  = ranks(add_inds) / numel(val);  % vector aligned to add_feat
 
                     % 6.3 apply similarity bumps using φ(s)
@@ -438,7 +438,7 @@ switch r.WeightSort
                     rvec = AD.gamma * rvec + AD.eta0;
 
                     % Use W ranks on remaining pool as a proxy for gains
-                    ranks_pool = tiedrank(-W(Sind));        % 1=best
+                    ranks_pool = nm_tiedrank(-W(Sind));        % 1=best
                     w_t = mean(ranks_pool( ind(krem) ) / numel(Sind)); % average for block
 
                     for jj = 1:numel(kSind)

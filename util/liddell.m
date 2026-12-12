@@ -73,11 +73,11 @@ r=ob(1); s=ob(2);
 R=r/s;
 %Confidence interval of R
 P=1-alpha/2;
-Ru=(r+1)/s*finv(P,2*(r+1),2*s);
-Rl=r/(s+1)/finv(P,2*(s+1),2*r);
+Ru=(r+1)/s*nm_finv_high(P,2*(r+1),2*s);
+Rl=r/(s+1)/nm_finv_high(P,2*(s+1),2*r);
 %Test of the hypothesis that R=1
 F=r/(s+1);
-pvalue=2*(1-fcdf(F,2*(s+1),2*r));
+pvalue=2*(1-nm_fcdf(F,2*(s+1),2*r));
 %Compute power
 Za=abs(-realsqrt(2)*erfcinv(alpha));
 N=sum(x(:));

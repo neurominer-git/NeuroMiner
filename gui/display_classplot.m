@@ -412,11 +412,11 @@ if AltAx
     % Display regression lines for alternative X Axis
     xl      = get(gca,'Xlim');
     p       = polyfit(lxL(id1),predh(id1),1);     % p returns ƒΩ2 coefficients fitting r = a_1 * x + a_2
-    [ rho(1), pval(1) ]  = corr(lxL(id1),predh(id1));
+    [ rho(1), pval(1) ]  = nm_corr(lxL(id1),predh(id1),'pearson','all');
     r       = p(1) .* xl + p(2);                   % compute a new vector r that has matching datapoints in x
     hl(1)   = plot(xl,r, '-', 'LineWidth', 2, 'Color', [ CLR1 .5]);
     p       = polyfit(lxL(id2),predh(id2),1);     % p returns 2 coefficients fitting r = a_1 * x + a_2
-    [ rho(2), pval(2) ]  = corr(lxL(id2),predh(id2));
+    [ rho(2), pval(2) ]  = nm_corr(lxL(id2),predh(id2),'pearson','all');
     r       = p(1) .* xl + p(2);                   % compute a new vector r that has matching datapoints in x
     hl(2)   = plot(xl,r, '-', 'LineWidth', 2, 'Color', [ CLR2 .5]);
     handlevec = [handlevec hl];

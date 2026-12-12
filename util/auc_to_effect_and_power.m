@@ -187,8 +187,8 @@ delta = z_obs;
 c_one = norminv(1 - alpha);
 c_two = norminv(1 - alpha/2);
 
-power_one = 1 - normcdf(c_one - delta);
-power_two = 1 - normcdf(c_two - delta) + normcdf(-c_two - delta);
+power_one = 1 - 0.5*erfc(-(c_one - delta)/sqrt(2));
+power_two = 1 - 0.5*erfc(-(c_two - delta)/sqrt(2)) + 0.5*erfc((c_two + delta)/sqrt(2));
 
 % Choose CI band for plotting/report:
 %  - If empirical CI provided, use it; else Wald from SE_used.

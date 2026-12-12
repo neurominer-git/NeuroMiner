@@ -1895,9 +1895,9 @@ if ~batchflag
                 Pvals(Pvals==0) = realmin;
                 Pvals_fdr(Pvals_fdr==0) = realmin;
                 I.VCV2PERM{h,n} = -log10(Pvals);
-                I.VCV2PERM_ZBASED{h,n} = -log10(1-normcdf(I.VCV2ZSCORE{h,n}));
+                I.VCV2PERM_ZBASED{h,n} = -log10(1-0.5*erfc(-I.VCV2ZSCORE{h,n}/sqrt(2)));
                 I.VCV2PERM_FDR_PVAL{h,n} = -log10(Pvals_fdr);
-                [~,~,~,I.VCV2PERM_FDR_ZBASED{h,n}] = fdr_bh(1-normcdf(I.VCV2ZSCORE{h,n}));
+                [~,~,~,I.VCV2PERM_FDR_ZBASED{h,n}] = fdr_bh(1-0.5*erfc(-I.VCV2ZSCORE{h,n}/sqrt(2)));
                 I.VCV2PERM_FDR_ZBASED{h,n} = -log10(I.VCV2PERM_FDR_ZBASED{h,n});
             end
             

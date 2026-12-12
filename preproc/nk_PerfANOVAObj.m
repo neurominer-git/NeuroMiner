@@ -29,6 +29,6 @@ for i=1:n
     IN.dferror = length(Y(:,i)) - IN.df - 1;
     IN.R2(i) = IN.SSeffect / IN.SStotal;
     IN.F(i) = (IN.SSeffect / IN.df) / (IN.SSerror / IN.dferror);
-    IN.p(i) = 1 - fcdf(IN.F(i),IN.df,IN.dferror);
+    IN.p(i) = 1 - nm_fcdf(IN.F(i),IN.df,IN.dferror);
 
 end

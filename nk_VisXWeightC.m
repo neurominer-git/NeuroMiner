@@ -541,12 +541,12 @@ for n = 1:nM
             
             % --- Robust correlations (pairwise deletion of NaNs) ---
             % Cross-corr between model weights L and tY
-            nmR  = corr(L, tY, 'Type','Pearson',  'Rows','pairwise');
-            nmSR = corr(L, tY, 'Type','Spearman', 'Rows','pairwise');
+            nmR  = nm_corr(L,tY,'pearson','pairwise');
+            nmSR = nm_corr(L,tY,'spearman','pairwise');
             
             % Within tY correlation
             if ~memprob
-                nmC = corr(tY, 'Type','Pearson', 'Rows','pairwise');
+                nmC = nm_corr(tY,tY,'pearson','pairwise');
             end
             Rfull  = nan(size(nmW,1),1);
             SRfull = nan(size(nmW,1),1);            
@@ -659,8 +659,8 @@ if combinedInter
             if isempty(rows) || isempty(cols) || isempty(combinedCorrData{n}) || isempty(combinedCorrData{m})
                 continue;
             end
-            crossCorr = corr(combinedCorrData{n},combinedCorrData{m}, ...
-                'Type','Pearson','Rows','pairwise');
+            crossCorr = nm_corr(combinedCorrData{n},combinedCorrData{m}, ...
+                'pearson','pairwise');
             mCCombined(rows,cols) = crossCorr;
             mCCombined(cols,rows) = crossCorr.';
         end

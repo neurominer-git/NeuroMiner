@@ -85,7 +85,7 @@ classdef NMMLOptimizerRunnerUI
                     'status_analyses',NaN(1,0));
             end
             analyses = NMMLOptimizerRunnerUI.analysisCards(NM, defs, deferArtifactScan);
-            selected = NMMLOptimizerRunnerUI.defaultSelection(analyses);
+            selected = [];
             grid = NMMLOptimizerRunnerUI.gridStateForSelection(NM, selected);
 
             state = struct();
@@ -209,14 +209,31 @@ classdef NMMLOptimizerRunnerUI
                     catch ME % nm2-allow: NMUIErrorTools preserves MATLAB exception details in this service response
                         out = NMUIErrorTools.exceptionStruct(ME, op, 'Generating the ML-training runtime script failed.', 2);
                     end
-                case {'ml_train_runner_pick_artifact'}
+                case {'ml_train_runner_map_artifacts'}
                     handled = true;
                     [sessionNM, ok] = NMDataIOUI.loadSessionNM(NM, tmpDir);
                     if ~ok, sessionNM = NM; end
                     try
-                        out = NMMLOptimizerRunnerUI.pickArtifactFile(sessionNM, req);
+                        plan = NMMLOptimizerRunnerUI.requestPlan(req);
+                        validateattributes(plan.analysisIndices,{'numeric'},{'scalar','integer','positive'});
+                        mode = validatestring(plan.options.manualArtifactMode,{'preproc','datamat'});
+                        [ix,jx] = NMMLOptimizerRunnerUI.analysisGridDims(sessionNM,plan.analysisIndices);
+                        [files,hasMaster] = NMMLOptimizerRunnerUI.manualPerCellFilesForMode(mode,plan.options.manualFiles);
+                        if hasMaster
+                            spec = NMMLOptimizerRunnerUI.attachManualFiles(struct(),mode,mode,plan.options.manualFiles);
+                            if strcmp(mode,'preproc')
+                                master = load(spec.preprocMasterFile,'featmat');
+                            else
+                                master = load(spec.cvDataMasterFile,'featmat');
+                            end
+                            cells = [master.featmat{:}];
+                            paths = cellfun(@cellstr,cells(~cellfun(@isempty,cells)),'UniformOutput',false);
+                            files = vertcat(paths{:});
+                        end
+                        mask = NMMLOptimizerRunnerUI.manualArtifactMaskFromFiles(files,mode,[ix jx]);
+                        out = struct('ok',true,'GridAct',mask);
                     catch ME % nm2-allow: NMUIErrorTools preserves MATLAB exception details in this service response
-                        out = NMUIErrorTools.exceptionStruct(ME, op, 'Selecting an artifact file failed.', 2);
+                        out = NMUIErrorTools.exceptionStruct(ME, op, 'Mapping selected artifacts to CV2 partitions failed.', 2);
                     end
                 otherwise
                     handled = true;
@@ -458,7 +475,7 @@ classdef NMMLOptimizerRunnerUI
                 'nPhysicalAvailable',0, 'nPhysicalExpected',NaN, 'cellAvailableMask',[]);
             summary = struct('recommended','scratch', 'rootdir','', 'algorithmRootdir','', ...
                 'preprocRootdir','', 'cvDataRootdir','', 'cvResultsRootdir','', 'dataId','', ...
-                'preprocData',itemTemplate, ...
+                'scratchRequiresPreproc',false, 'preprocData',itemTemplate, ...
                 'cvDatamat',itemTemplate, ...
                 'cvResults',itemTemplate, ...
                 'stacking',struct('enabled',false,'scratchAvailable',true,'coverageText','','message','', ...
@@ -488,6 +505,7 @@ classdef NMMLOptimizerRunnerUI
             summary.cvResults = NMMLOptimizerRunnerUI.artifactSummaryItem(artifacts, 'cvResults');
             if isfield(artifacts,'stacking') && isstruct(artifacts.stacking)
                 S = artifacts.stacking;
+                summary.scratchRequiresPreproc = artifacts.profile.scratchRequiresPreproc;
                 if isfield(S,'enabled') && ~isempty(S.enabled), summary.stacking.enabled = logical(S.enabled); end
                 if isfield(S,'scratchAvailable') && ~isempty(S.scratchAvailable), summary.stacking.scratchAvailable = logical(S.scratchAvailable); end
                 if isfield(S,'coverageText') && ~isempty(S.coverageText), summary.stacking.coverageText = char(string(S.coverageText)); end
@@ -531,17 +549,6 @@ classdef NMMLOptimizerRunnerUI
             if isstruct(artifacts) && isfield(artifacts, field) && isstruct(artifacts.(field)) && ...
                     isfield(artifacts.(field),'available') && ~isempty(artifacts.(field).available)
                 tf = logical(artifacts.(field).available);
-            end
-        end
-
-        function selected = defaultSelection(analyses)
-            selected = [];
-            for i = 1:numel(analyses)
-                a = analyses(i);
-                if isstruct(a) && isfield(a,'enabled') && logical(a.enabled)
-                    selected = double(a.index);
-                    return;
-                end
             end
         end
 
@@ -644,12 +651,12 @@ classdef NMMLOptimizerRunnerUI
             else
                 requestedGridAction = 'all';
             end
-            effectiveMode = NMMLOptimizerRunnerUI.resolveEffectiveMode(NM, idx, requested, manualMode, requestedGridAction, manualFiles);
+            effectiveMode = NMMLOptimizerRunnerUI.resolveEffectiveMode(NM, idx, requested, manualMode, requestedGridAction, opts.overwrite);
             spec = struct();
             spec.operationMode = effectiveMode;
             spec.requestedOperationMode = requested;
             spec.manualArtifactMode = manualMode;
-            spec.overwrite = logical(NMMLOptimizerRunnerUI.fieldOr(opts,'overwrite',false));
+            spec.overwrite = logical(opts.overwrite);
             spec.update = logical(NMMLOptimizerRunnerUI.fieldOr(opts,'update',true));
             spec.debugall = logical(NMMLOptimizerRunnerUI.fieldOr(opts,'debugall',false));
             spec.debugopt = logical(NMMLOptimizerRunnerUI.fieldOr(opts,'debugopt',false));
@@ -676,9 +683,7 @@ classdef NMMLOptimizerRunnerUI
             spec = NMMLOptimizerRunnerUI.attachManualFiles(spec, effectiveMode, manualMode, manualFiles);
         end
 
-        function mode = resolveEffectiveMode(NM, idx, requested, manualMode, gridAction, manualFiles)
-            if nargin < 5, gridAction = 'all'; end
-            if nargin < 6 || isempty(manualFiles), manualFiles = struct(); end
+        function mode = resolveEffectiveMode(NM, idx, requested, manualMode, gridAction, overwrite)
             if ~strcmp(manualMode,'none')
                 mode = manualMode;
                 return;
@@ -689,15 +694,15 @@ classdef NMMLOptimizerRunnerUI
                 artifacts = NMRuntimeActionTools.artifactState(NM, struct('analysisIndex',idx,'useArtifactCache',true));
                 mode = 'scratch';
                 item = NMMLOptimizerRunnerUI.artifactStateItemForMode(artifacts, 'results');
-                if NMMLOptimizerRunnerUI.artifactStateItemUsable(item, 'results')
+                if ~overwrite && NMMLOptimizerRunnerUI.artifactStateItemUsable(item, 'results')
                     mode = 'results';
                     return;
                 end
-                if NMMLOptimizerRunnerUI.autoArtifactOverlapCount(artifacts, 'datamat', gridAction) > 0
+                if ~overwrite && NMMLOptimizerRunnerUI.autoArtifactOverlapCount(artifacts, 'datamat', gridAction, false) > 0
                     mode = 'datamat';
                     return;
                 end
-                if NMMLOptimizerRunnerUI.autoArtifactOverlapCount(artifacts, 'preproc', gridAction) > 0
+                if NMMLOptimizerRunnerUI.autoArtifactOverlapCount(artifacts, 'preproc', gridAction, overwrite) > 0
                     mode = 'preproc';
                     return;
                 end
@@ -707,17 +712,15 @@ classdef NMMLOptimizerRunnerUI
         function assertScratchInputsReady(NM, idx, gridAction)
             % assertScratchInputsReady  Validate external inputs required before scratch training.
             %
-            % Authority and flow: ordinary analyses require no pre-existing artifact; their modality
-            % and preprocessing context is materialized by NMRunTools and nk_GetAnalModalInfo_config.
-            % Stacking is the sole exception because scratch execution consumes resident first-tier
-            % CVdatamats. This method validates their selected-CV2 coverage before execution.
-            %
-            % Failure semantics: missing, incompatible or incomplete stacking input coverage raises
-            % an explicit error. Non-stacking analyses return without inspecting stream count.
+            % Stacking requires first-tier CVdatamats; multi-modality fusion requires PreprocData.
             artifacts = NMRuntimeActionTools.artifactState(NM, struct('analysisIndex',idx));
-            isStacking = isstruct(artifacts) && isfield(artifacts,'stacking') && isstruct(artifacts.stacking) && ...
-                isfield(artifacts.stacking,'enabled') && logical(artifacts.stacking.enabled);
-            if ~isStacking, return; end
+            assert(artifacts.ok, 'NMMLOptimizerRunnerUI:artifactInspectionFailed', '%s', artifacts.message);
+            P = artifacts.profile;
+            if ~P.isStacking
+                assert(~P.scratchRequiresPreproc, ...
+                    'NMMLOptimizerRunnerUI:preprocRequired', 'Multi-modality fusion requires PreprocData covering the selected CV2 partitions before fresh ML training.');
+                return;
+            end
             S = artifacts.stacking;
             if ~isfield(S,'cellAvailableMask') || isempty(S.cellAvailableMask)
                 msg = 'first-tier CVdatamat input completeness could not be determined.';
@@ -775,13 +778,17 @@ classdef NMMLOptimizerRunnerUI
             end
         end
 
-        function nOverlap = autoArtifactOverlapCount(artifacts, mode, gridAction)
+        function nOverlap = autoArtifactOverlapCount(artifacts, mode, gridAction, requireComplete)
             nOverlap = 0;
             item = NMMLOptimizerRunnerUI.artifactStateItemForMode(artifacts, mode);
             if ~isstruct(item) || ~NMMLOptimizerRunnerUI.artifactStateItemUsable(item, mode), return; end
             [~, nOverlap, knownMask] = NMMLOptimizerRunnerUI.intersectArtifactGrid(gridAction, item);
-            if ~knownMask && NMMLOptimizerRunnerUI.artifactStateItemUsable(item, mode)
-                nOverlap = 1;
+            if ~knownMask
+                nOverlap = double(~requireComplete || item.available);
+            elseif requireComplete
+                nSelected = artifacts.expectedCV2Cells;
+                if ~strcmp(gridAction,'all'), nSelected = nnz(gridAction); end
+                if nOverlap ~= nSelected, nOverlap = 0; end
             end
         end
 
@@ -793,9 +800,6 @@ classdef NMMLOptimizerRunnerUI
                 return;
             end
             mask = logical(item.cellAvailableMask);
-            if isempty(mask)
-                return;
-            end
             knownMask = true;
             if ischar(gridAction) || isstring(gridAction)
                 G = true(size(mask));
@@ -988,79 +992,6 @@ classdef NMMLOptimizerRunnerUI
             end
             out = struct('ok',true, 'message',sprintf('Generated %d ML-training runtime script(s).', numel(scripts)), ...
                 'scripts',{scripts});
-        end
-
-        function [filters, title] = artifactPickerFilters(mode, dataId)
-            dataId = char(string(dataId));
-            if ~isempty(dataId)
-                if startsWith(dataId, 'ID')
-                    idSuffix = dataId;
-                else
-                    idSuffix = ['ID' dataId];
-                end
-            else
-                idSuffix = '';
-            end
-            switch mode
-                case 'preproc'
-                    title = NMMLOptimizerRunnerUI.pickerTitle('Select PreprocData master artifact', dataId);
-                    filters = NMMLOptimizerRunnerUI.filterRows({ ...
-                        NMMLOptimizerRunnerUI.idPattern('*PreprocMaster*%s*.mat', idSuffix), 'Matching PreprocMaster for this NM.id'; ...
-                        NMMLOptimizerRunnerUI.idPattern('*PreprocData*%s*.mat', idSuffix), 'Matching PreprocData files for this NM.id'; ...
-                        '*PreprocMaster*.mat', 'PreprocMaster MAT files'; ...
-                        '*PreprocData*.mat', 'PreprocData MAT files'; ...
-                        '*.mat', 'All MAT files'});
-                case 'datamat'
-                    title = NMMLOptimizerRunnerUI.pickerTitle('Select CVdatamat master artifact', dataId);
-                    filters = NMMLOptimizerRunnerUI.filterRows({ ...
-                        NMMLOptimizerRunnerUI.idPattern('*CVdataMaster*%s*.mat', idSuffix), 'Matching CVdataMaster for this NM.id'; ...
-                        NMMLOptimizerRunnerUI.idPattern('*CVdatamat*%s*.mat', idSuffix), 'Matching CVdatamat files for this NM.id'; ...
-                        '*CVdataMaster*.mat', 'CVdataMaster MAT files'; ...
-                        '*CVdatamat*.mat', 'CVdatamat MAT files'; ...
-                        '*.mat', 'All MAT files'});
-                case 'results'
-                    title = NMMLOptimizerRunnerUI.pickerTitle('Select CVresultsMaster or CVresults artifact', dataId);
-                    filters = NMMLOptimizerRunnerUI.filterRows({ ...
-                        NMMLOptimizerRunnerUI.idPattern('*CVresultsMaster*%s*.mat', idSuffix), 'Matching CVresultsMaster for this NM.id'; ...
-                        NMMLOptimizerRunnerUI.idPattern('*CVresults*%s*.mat', idSuffix), 'Matching CVresults files for this NM.id'; ...
-                        '*CVresultsMaster*.mat', 'CVresultsMaster MAT files'; ...
-                        '*CVresults*.mat', 'CVresults MAT files'; ...
-                        '*.mat', 'All MAT files'});
-                otherwise
-                    error('NMMLOptimizerRunnerUI:badArtifactMode', 'Select PreprocData, CVdatamat or CVresults before picking a file.');
-            end
-        end
-
-        function title = pickerTitle(base, dataId)
-            if isempty(dataId)
-                title = base;
-            else
-                title = sprintf('%s for NM.id %s', base, dataId);
-            end
-        end
-
-        function pattern = idPattern(fmt, idSuffix)
-            if isempty(idSuffix)
-                pattern = '';
-            else
-                pattern = sprintf(fmt, idSuffix);
-            end
-        end
-
-        function rows = filterRows(rows)
-            keep = true(size(rows,1),1);
-            for i = 1:size(rows,1)
-                keep(i) = ~isempty(rows{i,1});
-            end
-            rows = rows(keep,:);
-        end
-
-        function out = pickArtifactFile(~, ~)
-            % Deprecated: runner pages now use /api/pickpath directly so the
-            % OS-native file picker can support multi-file selection and the
-            % same bridge path used by DataIO.
-            out = struct('ok',false,'message','Manual artifact selection is handled by the browser OS file picker (/api/pickpath).', ...
-                'cancelled',false,'deprecated',true);
         end
 
         function txt = scriptTextForSpec(idx, analysisId, spec)

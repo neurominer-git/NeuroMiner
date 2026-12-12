@@ -382,21 +382,14 @@ classdef NMResultsViewerReportFigureTools
             if ~dca.ok, return; end
             curves = NMResultsViewerReportFigureTools.curveList(dca, 'dca');
             if isempty(curves), return; end
-            allX = []; allY = [];
+            allY = 0;
             for ii=1:numel(curves)
-                [x,y] = NMResultsViewerReportFigureTools.dcaModelXY(curves(ii).points);
-                allX=[allX;x(:)]; allY=[allY;y(:)]; %#ok<AGROW>
-                if ii==1
-                    [txa,ta] = NMResultsViewerReportFigureTools.pointsXY(curves(ii).points,'threshold','treatAll'); allX=[allX;txa(:)]; allY=[allY;ta(:)]; %#ok<AGROW>
-                    [txn,tn] = NMResultsViewerReportFigureTools.pointsXY(curves(ii).points,'threshold','treatNone'); allX=[allX;txn(:)]; allY=[allY;tn(:)]; %#ok<AGROW>
-                end
+                pts = curves(ii).points;
+                allY = [allY [pts.model] [pts.treatAll]]; %#ok<AGROW>
             end
-            good = isfinite(allX) & isfinite(allY); if ~any(good), return; end
-            maxProb = double(dca.maxProb);
-            if ~isfinite(maxProb) || maxProb <= 0, maxProb = max(allX(isfinite(allX))); end
-            if ~isfinite(maxProb) || maxProb <= 0, maxProb = 1; end
-            xLim = [0 max(0.05,min(1,maxProb))];
-            yLim = [min(allY(good)) max(allY(good))];
+            allY = allY(isfinite(allY));
+            xLim = [0 dca.maxProb];
+            yLim = [min(allY) max(allY)];
             if abs(yLim(2)-yLim(1)) < 1e-12, yLim = yLim + [-0.05 0.05]; end
             yPad = max(0.02, 0.04*abs(diff(yLim))); yLim = [yLim(1)-yPad yLim(2)+yPad];
             w = 620; h = 380; left = 82; right = 26; top = 26; bottom = 70;
@@ -407,28 +400,31 @@ classdef NMResultsViewerReportFigureTools
             for ii=1:numel(curves)
                 [x,y] = NMResultsViewerReportFigureTools.dcaModelXY(curves(ii).points);
                 col = curves(ii).color;
+                lbl = NMResultsViewerReportFigureTools.compactLegendLabel(curves(ii).label);
                 if nnz(isfinite(x) & isfinite(y)) >= 2
                     opacity = 1.0; width = 2.05;
                     if ii > 1 && curves(ii).isReference
                         opacity = 0.58; width = 1.55;
                     end
                     parts{end+1} = NMResultsViewerReportFigureTools.polylineSvgWithOpacity(x,y,xLim,yLim,left,top,plotW,plotH,col,width,'',opacity); %#ok<AGROW>
-                    lbl = NMResultsViewerReportFigureTools.compactLegendLabel(curves(ii).label);
                     if numel(curves) <= 2
-                        lbl = ['Model (' lbl ')'];
+                        legendRows(end+1,:) = {['Model (' lbl ')'], col, '', 'line'}; %#ok<AGROW>
+                    else
+                        legendRows(end+1,:) = {lbl, col, '', 'line'}; %#ok<AGROW>
                     end
-                    legendRows(end+1,:) = {lbl, col, '', 'line'}; %#ok<AGROW>
+                end
+                [x,ta] = NMResultsViewerReportFigureTools.pointsXY(curves(ii).points,'threshold','treatAll');
+                parts{end+1} = NMResultsViewerReportFigureTools.polylineSvgWithOpacity(x,ta,xLim,yLim,left,top,plotW,plotH,col,1.20,'4 3',0.82); %#ok<AGROW>
+                if numel(curves) <= 2
+                    legendRows(end+1,:) = {['Treat all (' lbl ')'],col,'4 3','line'}; %#ok<AGROW>
                 end
             end
-            if ~isempty(curves(1).points)
-                [x,ta] = NMResultsViewerReportFigureTools.pointsXY(curves(1).points,'threshold','treatAll');
-                [~,tn] = NMResultsViewerReportFigureTools.pointsXY(curves(1).points,'threshold','treatNone');
-                parts{end+1} = NMResultsViewerReportFigureTools.polylineSvgWithOpacity(x,ta,xLim,yLim,left,top,plotW,plotH,'#64748b',1.20,'4 3',0.82); %#ok<AGROW>
-                parts{end+1} = NMResultsViewerReportFigureTools.polylineSvgWithOpacity(x,tn,xLim,yLim,left,top,plotW,plotH,'#111827',1.15,'2 3',0.82); %#ok<AGROW>
-                legendRows(end+1,:) = {'Treat all','#64748b','4 3','line'}; %#ok<AGROW>
-                legendRows(end+1,:) = {'Treat none','#111827','2 3','line'}; %#ok<AGROW>
+            if numel(curves) > 2
+                legendRows(end+1,:) = {'Treat all (by model colour)','#64748b','4 3','line'};
             end
-            legendW = 176; legendH = 12 + 18*size(legendRows,1);
+            parts{end+1} = NMResultsViewerReportFigureTools.polylineSvgWithOpacity(xLim,[0 0],xLim,yLim,left,top,plotW,plotH,'#111827',1.15,'2 3',0.82);
+            legendRows(end+1,:) = {'Treat none','#111827','2 3','line'};
+            legendW = 220; legendH = 12 + 18*size(legendRows,1);
             legendX = left + 18;
             legendY = max(top + 14, top + plotH - legendH - 12);
             parts{end+1} = NMResultsViewerReportFigureTools.reportLegendSvg(legendX,legendY,legendRows,legendW);
@@ -2243,11 +2239,11 @@ classdef NMResultsViewerReportFigureTools
                 end
             else
                 if ~isempty(payload.active.points)
-                    curves(end+1) = struct('label',payload.active.label,'points',payload.active.points, ...
+                    curves(end+1) = struct('label',payload.activeLabel,'points',payload.active.points, ...
                         'rawPoints',payload.active.points,'color','#2563eb','isReference',false); %#ok<AGROW>
                 end
                 if ~isempty(payload.reference.points)
-                    curves(end+1) = struct('label',payload.reference.label,'points',payload.reference.points, ...
+                    curves(end+1) = struct('label',payload.referenceLabel,'points',payload.reference.points, ...
                         'rawPoints',payload.reference.points,'color','#808080','isReference',true); %#ok<AGROW>
                 end
             end

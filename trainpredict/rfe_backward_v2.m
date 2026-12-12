@@ -288,7 +288,7 @@ switch r.WeightSort
                 rvec = AD.gamma * rvec + AD.eta0;
             
                 % Rank weights from current iteration (use previous single-removal scores)
-                ranks = tiedrank(-val);                     % 1 = most desirable removal
+                ranks = nm_tiedrank(-val);                     % 1 = most desirable removal
                 w_ts  = ranks(rem_local) / numel(val);
             
                 for jj = 1:numel(rem_global)
@@ -397,7 +397,7 @@ switch r.WeightSort
                 rvec = AD.gamma * rvec + AD.eta0;
             
                 % Use W ranks of removed items as a proxy for w_t
-                ranks_pool = tiedrank(W(S));            % smallest weight = rank 1
+                ranks_pool = nm_tiedrank(W(S));            % smallest weight = rank 1
                 if ~isempty(ranks_pool)
                     w_t = mean(ranks_pool(1:min(numel(ranks_pool), numel(rem_local))) / numel(S));
                 else

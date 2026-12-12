@@ -17,9 +17,10 @@ SD          = sqrt(sum(C.^2,2)*(4*p-4*p^2));
 D           = sqrt(sum(SD.*SD+mean_w.*mean_w));
 mean_normw  = mean_w/D;
 SD_normw    = SD/D;
-normw_star  = w_star./norm(w_star);
 SD_normw(SD_normw==0)=realmin;
-p_map       = 2 * normcdf( -abs( normw_star - mean_normw), zeros( size( w_star ) ), SD_normw);
+[err,normw_star,mean_normw,SD_normw] = common_size(w_star./norm(w_star),mean_normw,SD_normw);
+assert(err == 0, 'Analytical p-values require compatible weight and feature dimensions.');
+p_map       = erfc((abs(normw_star - mean_normw)./SD_normw)/sqrt(2));
 
 
          

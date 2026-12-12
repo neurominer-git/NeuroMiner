@@ -304,7 +304,7 @@ while maxK > minK
 
         % Rank weights for this iteration using RAW val ordering:
         % better (higher val) removals get smaller w_t (thus larger protection bump).
-        ranks = tiedrank(-val);                   % 1 = best removal position
+        ranks = nm_tiedrank(-val);                   % 1 = best removal position
         w_ts  = ranks( rem_pos ) / numel(val);    % weights for the positions we removed
 
         % For each removed position, update refusal in EACH class

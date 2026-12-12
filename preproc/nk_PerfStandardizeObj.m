@@ -95,7 +95,7 @@ if eIN || ~IN.trained
 
             if isfield(IN,'WINSOPT') && ~isempty(IN.WINSOPT) && IN.WINSOPT
                 IN.meanY2 = zeros(nG,nY);
-                IN.meanY2computed = false;
+                IN.meanY2computed = false(nG,1);
             end
        
         case 'mean-centering'
@@ -148,6 +148,10 @@ for i=1:nG
     % Perform standardization
     switch IN.method
         case {'standardization using median', 'standardization using mean'}
+            if any(IN.stdY(i,:) == 0)
+                error('nk_PerfStandardizeObj:UndefinedScale', ...
+                    'Undefined scale for destination group %d. Check the availability of the corresponding reference population in the training partition.', i);
+            end
             funmean = @nm_nanmedian; if strcmp(IN.method,'standardization using mean'), funmean = @nm_nanmean; end
             tY = round(bsxfun(@rdivide, bsxfun(@minus, Y(IN.dIND(:,i),:), IN.meanY(i,:)), IN.stdY(i,:)),9);
             % Winsorize data to prespecified highest and lowest values
@@ -158,11 +162,11 @@ for i=1:nG
                 % meanY2 has to be computed only once (in the training
                 % data) otherwise it will change according to the
                 % application data 
-                if ~IN.meanY2computed 
-                    IN.meanY2(i,:) = funmean(tY(IN.sIND(:,i),:));
+                if ~IN.meanY2computed(i) 
+                    IN.meanY2(i,:) = funmean(tY(IN.sIND(IN.dIND(:,i),i),:));
                     nanvec = isnan(IN.meanY2(i,:));
-                    if any(nanvec), fnanvec = find(nanvec); IN.meanY2(i,fnanvec) = funmean(Y(IN.sIND(:,i),fnanvec));end
-                    IN.meanY2computed = true;
+                    if any(nanvec), IN.meanY2(i,fnanvec) = funmean(Y(IN.sIND(:,i),fnanvec)); end
+                    IN.meanY2computed(i) = true;
                 end
                 tY = round(bsxfun(@minus, tY, IN.meanY2(i,:)),9);
                 if VERBOSE, fprintf('\n\t\t\tWinsorized # of values >%gSD threshold: (+) %g / (-) %g; data re-centered.', IN.WINSOPT, sum(indP(:)),sum(indN(:))); end

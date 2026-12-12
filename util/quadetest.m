@@ -103,10 +103,10 @@ verbose = p.Results.verbose;
 R=zeros(r,c); %preallocation
 %For each block, compute the ranks
 for I=1:r
-    R(I,:)=tiedrank(x(I,:));
+    R(I,:)=nm_tiedrank(x(I,:));
 end
 %Compute the range of each block and then rank them.
-Q=tiedrank(range(x,2));
+Q=nm_tiedrank(range(x,2));
 %Compute a modified version of the Friedman matrix
 rij=(R-(c+1)/2).*repmat(Q,1,c);
 Ti=sum(rij);
@@ -119,7 +119,7 @@ W=k*T3/T4; %The Quade statistic.
 %The Quade statistic is approximable with the F distribution.
 dfn=c-1;
 dfd=dfn*k;
-pvalue=1-fcdf(W,dfn,dfd);
+pvalue=1-nm_fcdf(W,dfn,dfd);
 t_blocks = table(r*c,r,c,'VariableNames',{'Observations','Blocks','Treatments'});
 t_quade = table(W,dfn,dfd,pvalue,'VariableNames',{'W','DF_numerator','DF_denominator','two_tailed_p_value'});
 %display results
@@ -139,10 +139,10 @@ if pvalue<alpha
     tmp=repmat(Ti,c,1); Rdiff=abs(tmp-tmp'); %Generate a matrix with the absolute differences among ranks
     % Critical value based on Heckert and Filliben (2003) which uses the student-t distribution.
     denom   = realsqrt(2*r*T4/dfd);
-    cv      = tinv(1-alpha/2,dfd)*denom; %critical value
+    cv      = nm_tinv(1-alpha/2,dfd)*denom; %critical value
     mc      = Rdiff>cv; %Find differences greater than critical value
     tval    = Rdiff ./ denom;
-    pval    = min(1,2*(1-tcdf(abs(tval),dfd)));
+    pval    = min(1,2*(1-nm_tcdf(abs(tval),dfd)));
     % We do need to correct only the p values in the lower triangle of the
     % matrix without the diagnonal for multiple comparisons
     Jx       = itril(size(pval),0);

@@ -11,6 +11,8 @@ end
 switch method
     case 'cov'
         cov_mat = T'*S;
+    case 'spearman'
+        cov_mat = nm_corr(T,S,'spearman','all');
     otherwise
         si = size(S,2); ti = size(T,2);
         cov_mat = zeros(ti,si);
@@ -21,8 +23,6 @@ switch method
                         cov_mat(i,j) = mi(T(:,i),S(:,j));
                     case 'pearson'
                         cov_mat(i,j) = fastcorr(T(:,i),S(:,j));
-                    case 'spearman'
-                        cov_mat(i,j) = corr(T(:,i),S(:,j),'type','spearman');
                 end
             end
         end

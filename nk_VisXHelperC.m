@@ -852,13 +852,18 @@ switch act
          if exist('I1','var')
             if ischar(I1) && exist(I1,'file')
                 try
-                    load(I1); 
+                    payload = load(I1,'I1','operm','ofold');
                     filefound = true;
                 catch
                     fprintf('\nCould not load file %s ', I1);
                     filefound = false;
                     return;
                 end
+                if ~isequal(payload.operm,CVPOS.CV2p) || ~isequal(payload.ofold,CVPOS.CV2f)
+                    error('nk_VisXHelperC:PartitionMismatch','VISdatamat %s does not belong to CV2 [%d,%d].',I1,CVPOS.CV2p,CVPOS.CV2f);
+                end
+                I1 = payload.I1;
+                clear payload
             else 
                 filefound = true;
             end
@@ -2491,7 +2496,7 @@ function Y = apply_map_rowwise(Y, map_old2new, w_old, op)
                 P = Yin(js,:);                         % rows: merged comps
                 X = -2 * nm_nansum(log(max(P, realmin)), 1);
                 m = sum(isfinite(P), 1);
-                Yout(k,:) = 1 - chi2cdf(X, 2*max(m,1));
+                Yout(k,:) = 1 - nm_gamcdf(X, max(m,1), 2);
                 Yout(k, m==0) = NaN;
             end
             Y = Yout;

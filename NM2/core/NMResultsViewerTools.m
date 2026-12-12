@@ -1556,14 +1556,7 @@ classdef NMResultsViewerTools
                         payload.calibration.referenceLabel = referenceLabel;
                     end
                 case 'dca'
-                    maxProb = spec.maxProb;
-                    stepSize = spec.stepSize;
-                    if isnan(maxProb) || maxProb <= 0 || maxProb > 1
-                        maxProb = NMResultsViewerTools.initialDcaMaxProbability(activeLabels, activeProbs);
-                    end
-                    maxProb = max(0.05, min(1, maxProb));
-                    stepSize = max(0.005, min(0.2, stepSize));
-                    payload.dca = NMResultsViewerTools.dcaPayload(activeLabels, activeProbs, referenceLabels, referenceProbs, maxProb, stepSize, panelTitle, methodOut);
+                    payload.dca = NMResultsViewerTools.dcaPayload(activeLabels, activeProbs, referenceLabels, referenceProbs, spec.maxProb, spec.stepSize, panelTitle, methodOut);
                     payload.dca.activeLabel = activeLabel;
                     payload.dca.referenceLabel = referenceLabel;
                     payload.dca.activeVectors = NMResultsViewerTools.probabilityVectorPayload(activeLabels, activeProbs, activeScores, activeLabel);
@@ -1739,6 +1732,7 @@ classdef NMResultsViewerTools
             for ii = 1:numel(classList)
                 jj = classList(ii);
                 y = double(labels == jj);
+                y(~isfinite(labels)) = NaN;
                 p = double(probabilities(:,jj));
                 cal = NMResultsViewerTools.calibrationCurvePayload(y, p, numBins, smoothCurve, metric, sprintf('%s vs REST', groupNames{jj}), method);
                 curves(ii) = struct('ok',logical(cal.ok),'label',sprintf('%s vs REST', groupNames{jj}),'color',colors{jj}, ...
@@ -1769,22 +1763,18 @@ classdef NMResultsViewerTools
             %   decision-curve descriptor per class, using binary one-vs-rest labels
             %   and that class probability vector over the requested threshold grid.
             curveTmpl = struct('ok',false,'label','','color','#2563eb','points',[],'message','');
-            curves = repmat(curveTmpl, 1, 0);
+            curves = repmat(curveTmpl, 1, numel(classList));
             for ii = 1:numel(classList)
                 jj = classList(ii);
                 y = double(labels == jj);
+                y(~isfinite(labels)) = NaN;
                 p = double(probabilities(:,jj));
-                dca = NMResultsViewerTools.dcaPayload(y, p, [], [], maxProb, stepSize, sprintf('%s vs REST', groupNames{jj}), method);
-                curve = curveTmpl;
-                curve.ok = logical(dca.ok);
-                curve.label = sprintf('%s vs REST', groupNames{jj});
-                curve.color = colors{jj};
-                curve.points = dca.active.points;
-                curve.message = dca.message;
-                curves(end+1) = curve; %#ok<AGROW>
+                label = sprintf('%s vs REST', groupNames{jj});
+                dca = NMResultsViewerTools.dcaPayload(y, p, [], [], maxProb, stepSize, label, method);
+                curves(ii) = struct('ok',logical(dca.ok),'label',label,'color',colors{jj}, ...
+                    'points',dca.active.points,'message',dca.message);
             end
-            okVec = false(1,numel(curves));
-            for ii=1:numel(curves), okVec(ii) = logical(curves(ii).ok); end
+            okVec = [curves.ok];
             D = struct('ok',any(okVec),'multi',numel(classList) > 1,'sourceLabel',sourceLabel, ...
                 'title',sprintf('One-vs-REST decision curves — %s', sourceLabel),'method',method,'methodLabel',NMResultsViewerTools.calibrationMethodLabel(method), ...
                 'maxProb',maxProb,'stepSize',stepSize,'train',struct('label','Active','points',[]), ...
@@ -1903,14 +1893,7 @@ classdef NMResultsViewerTools
                             payload.calibration.referenceLabel = referenceLabel;
                         end
                     case 'dca'
-                        maxProb = spec.maxProb;
-                        stepSize = spec.stepSize;
-                        if isnan(maxProb) || maxProb <= 0 || maxProb > 1
-                            maxProb = NMResultsViewerTools.initialDcaMaxProbability(activeLabels, activeProbs);
-                        end
-                        maxProb = max(0.05, min(1, maxProb));
-                        stepSize = max(0.005, min(0.2, stepSize));
-                        payload.dca = NMResultsViewerTools.dcaPayload(activeLabels, activeProbs, referenceLabels, referenceProbs, maxProb, stepSize, payload.title, methodOut);
+                        payload.dca = NMResultsViewerTools.dcaPayload(activeLabels, activeProbs, referenceLabels, referenceProbs, spec.maxProb, spec.stepSize, payload.title, methodOut);
                         payload.dca.activeLabel = activeLabel;
                         payload.dca.referenceLabel = referenceLabel;
                         payload.dca.activeVectors = NMResultsViewerTools.probabilityVectorPayload(activeLabels, activeProbs, activeScores, activeLabel);
@@ -13387,26 +13370,30 @@ classdef NMResultsViewerTools
         end
 
         function D = dcaPayload(labels01, probs, labelsReference, probsReference, maxProb, stepSize, titleText, method)
+            if ~isfinite(maxProb) || maxProb <= 0 || maxProb > 1
+                [thr, nb, ~, ~, ~] = nk_DCA(labels01, probs, 1, 0.01);
+                idx = find(nb > 0,1,'last');
+                maxProb = 1;
+                if ~isempty(idx), maxProb = thr(idx); end
+            end
+            maxProb = max(0.05, min(1, maxProb));
+            stepSize = max(0.005, min(0.2, stepSize));
             D = struct('ok',false,'title',titleText,'method',method,'methodLabel',NMResultsViewerTools.calibrationMethodLabel(method), ...
                 'multi',false,'curves',struct([]),'activeLabel','Active','referenceLabel','','maxProb',maxProb,'stepSize',stepSize, ...
                 'train',struct('label','Active','points',[]),'active',struct('label','Active','points',[]), ...
                 'reference',struct('label','Discovery/CV','points',[]),'oocv',struct('label','Active','points',[]),'message','');
-            y = double(labels01(:)); p = double(probs(:));
-            good = isfinite(y) & isfinite(p); y = y(good); p = p(good);
-            if isempty(y) || isempty(p) || numel(unique(y)) < 2
+            [thr, nb, ta, tn, info] = nk_DCA(labels01, probs, maxProb, stepSize);
+            if ~isempty(info.message)
+                D.message = info.message; return;
+            end
+            if ta(1) == 0 || ta(1) == 1
                 D.message = 'DCA requires finite binary labels from both classes.'; return;
             end
-            if any(p < 0 | p > 1)
-                D.message = 'DCA requires bounded probabilities. Select Platt, isotonic or BBQ conversion before plotting DCA.'; return;
-            end
-            [thr, nb, ta, tn] = nk_DCA(y, p, maxProb, stepSize);
             D.active = NMResultsViewerTools.dcaCurveStruct(thr, nb, ta, tn, 'Active');
             D.train = D.active;
             if ~isempty(labelsReference) && ~isempty(probsReference)
-                yr = double(labelsReference(:)); pr = double(probsReference(:)); good = isfinite(yr) & isfinite(pr);
-                yr = yr(good); pr = pr(good);
-                if numel(yr) > 2 && numel(unique(yr)) >= 2 && all(pr >= 0 & pr <= 1)
-                    [tr, nbr, tar, tnr] = nk_DCA(yr, pr, maxProb, stepSize);
+                [tr, nbr, tar, tnr, refInfo] = nk_DCA(labelsReference, probsReference, maxProb, stepSize);
+                if isempty(refInfo.message) && refInfo.nCases > 2 && tar(1) > 0 && tar(1) < 1
                     D.reference = NMResultsViewerTools.dcaCurveStruct(tr, nbr, tar, tnr, 'Discovery/CV');
                     D.oocv = D.active;
                 end
@@ -13415,22 +13402,9 @@ classdef NMResultsViewerTools
         end
 
         function S = dcaCurveStruct(thr, nb, ta, tn, label)
-            n = numel(thr);
-            ptTmpl = struct('threshold',NaN,'model',NaN,'treatAll',NaN,'treatNone',NaN);
-            pts = repmat(ptTmpl, 1, n);
-            for i=1:n
-                pts(i).threshold = double(thr(i));
-                pts(i).model = double(nb(i));
-                pts(i).treatAll = double(ta(i));
-                pts(i).treatNone = double(tn(i));
-            end
+            pts = struct('threshold',num2cell(thr),'model',num2cell(nb), ...
+                'treatAll',num2cell(ta),'treatNone',num2cell(tn));
             S = struct('label',label,'points',pts);
-        end
-
-        function p = initialDcaMaxProbability(y, p)
-            [thr, nb] = nk_DCA(y, p, 1, 0.01);
-            idx = find(nb > 0);
-            if isempty(idx), p = 1; else, p = double(thr(max(idx))); end
         end
 
         function C = colorTable()

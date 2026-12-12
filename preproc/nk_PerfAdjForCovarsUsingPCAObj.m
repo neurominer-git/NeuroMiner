@@ -234,29 +234,16 @@ if ~isfield(IN,'ind0') || isempty(IN.ind0)
     end
 
     % Check whether correlated factors exist or not!
-    if ~sum(IN.subthresh)
+    if ~any(IN.subthresh) || all(IN.subthresh)
+        
         IN.ind0 = true(1,size(dS,2));
-        warning('\nNo variance components identified at %g threshold. Returning unchanged matrix!', IN.corrthresh);
+        if ~any(IN.subthresh), warnstr = 'No variance components identified '; else, warnstr = 'All variance components returned ';end
+            warning('\n%s at %g threshold. Returning unchanged matrix!', warnstr, IN.corrthresh);
         switch IN.recon
             case 1
               adjT = T;
             case 2
-              if isempty(T) ||(isequal(T, S) && sum(IN.indX) == size(S,1))
-                 adjT = dS; 
-              else
-                 adjT = nk_PerfRedObj(T,IN);
-              end
-        end
-        dT = adjT;
-        return
-    elseif sum(IN.subthresh) == size(IN.subthresh,2)
-        IN.ind0 = true(1,size(dS,2));
-        warning('\nAll variance components identified at %g threshold. Returning unchanged matrix!', IN.corrthresh);
-        switch IN.recon
-            case 1
-              adjT = T;
-            case 2
-              if isempty(T) ||(isequal(T, S) && sum(IN.indX) == size(S,1))
+              if isempty(T) || (isequal(T, S) && sum(IN.indX) == size(S,1))
                  adjT = dS; 
               else
                  adjT = nk_PerfRedObj(T,IN);
@@ -902,33 +889,18 @@ switch IN.corrmeth
     case 3, corrmeth = 'anova';
     otherwise, corrmeth = 'pearson';
 end
-C = zeros(size(dS,2), size(G,2));
-P = ones(size(dS,2), size(G,2));
 switch corrmeth
     case {'pearson','spearman'}
-        for i = 1:size(G,2)
-            if exist('nk_CorrMat','file') == 2
-                [Cv,~,~,Pv] = nk_CorrMat(dS, G(:,i), corrmeth);
-            else
-                [Cv,Pv] = corr(dS, G(:,i), 'type', corrmeth, 'rows', 'pairwise');
-            end
-            C(:,i) = abs(Cv(:));
-            P(:,i) = Pv(:);
-        end
+        [Cv,~,~,Pv] = nk_CorrMat(dS,G,corrmeth);
+        C = abs(Cv.');
+        P = Pv.';
     otherwise
-        if exist('nk_PerfANOVAObj','file') == 2
-            RES.X = [ones(size(G,1),1) G];
-            RES = nk_PerfANOVAObj(dS, RES);
-            C = sqrt(RES.R2);
-            P = RES.p;
-            if isvector(C), C = C(:); end
-            if isvector(P), P = P(:); end
-        else
-            for i = 1:size(G,2)
-                [Cv,Pv] = corr(dS, G(:,i), 'type', 'Pearson', 'rows', 'pairwise');
-                C(:,i) = abs(Cv(:)); P(:,i) = Pv(:);
-            end
-        end
+        RES.X = [ones(size(G,1),1) G];
+        RES = nk_PerfANOVAObj(dS, RES);
+        C = sqrt(RES.R2);
+        P = RES.p;
+        if isvector(C), C = C(:); end
+        if isvector(P), P = P(:); end
 end
 C(~isfinite(C)) = 0;
 P(~isfinite(P)) = 1;
@@ -1115,11 +1087,11 @@ switch IN.corrmeth
         Xr = local_tiedrank_matrix(X);
         Gr = local_tiedrank_matrix(G);
         Pr = local_tiedrank_matrix(Prot);
-        [Cmat, Pmat] = local_corr_after_protection(Xr, Gr, Pr, 'Pearson');
+        [Cmat, Pmat] = local_corr_after_protection(Xr, Gr, Pr);
     case 3
         [Cmat, Pmat] = local_partial_r2_assoc(X, G, Prot);
     otherwise
-        [Cmat, Pmat] = local_corr_after_protection(X, G, Prot, 'Pearson');
+        [Cmat, Pmat] = local_corr_after_protection(X, G, Prot);
 end
 Cmat(~isfinite(Cmat)) = 0;
 Pmat(~isfinite(Pmat)) = 1;
@@ -1132,21 +1104,12 @@ C = C(:)'; Pval = Pval(:)';
 end
 
 % =========================================================================
-function [Cmat, Pmat] = local_corr_after_protection(X, G, Prot, corrType)
+function [Cmat, Pmat] = local_corr_after_protection(X, G, Prot)
 % =========================================================================
 Xr = local_residualize_columns(X, Prot);
 Gr = local_residualize_columns(G, Prot);
-Cmat = zeros(size(X,2), size(G,2));
-Pmat = ones(size(X,2), size(G,2));
-for g=1:size(G,2)
-    try
-        [c,p] = corr(Xr, Gr(:,g), 'type', corrType, 'rows', 'pairwise');
-    catch
-        c = local_fast_corr(Xr, Gr(:,g)); p = ones(size(c));
-    end
-    Cmat(:,g) = abs(c(:));
-    Pmat(:,g) = p(:);
-end
+[Cmat,Pmat] = nm_corr(Xr,Gr,'pearson','pairwise');
+Cmat = abs(Cmat);
 end
 
 % =========================================================================
@@ -1170,7 +1133,7 @@ for g=1:size(G,2)
     df2 = max(1, size(X,1)-rank(Z1));
     F = ((SSE0 - SSE1)./df1) ./ max(eps, SSE1./df2);
     try
-        Pmat(:,g) = 1 - fcdf(F(:), df1, df2);
+        Pmat(:,g) = 1 - nm_fcdf(F(:), df1, df2);
     catch
         Pmat(:,g) = ones(size(X,2),1);
     end
@@ -1252,25 +1215,8 @@ function R = local_tiedrank_matrix(X)
 R = zeros(size(X));
 if isempty(X), return; end
 for j=1:size(X,2)
-    x = X(:,j);
-    try
-        R(:,j) = tiedrank(x);
-    catch
-        [~,ord] = sort(x);
-        r = zeros(size(x)); r(ord) = 1:numel(x);
-        R(:,j) = r;
-    end
+    R(:,j) = nm_tiedrank(X(:,j));
 end
-end
-
-% =========================================================================
-function c = local_fast_corr(X, y)
-% =========================================================================
-y = y(:); y = y - mean(y,'omitnan');
-X = bsxfun(@minus, X, mean(X,1,'omitnan'));
-num = X' * y;
-den = sqrt(sum(X.^2,1)' .* sum(y.^2));
-c = num ./ max(eps, den);
 end
 
 % =========================================================================

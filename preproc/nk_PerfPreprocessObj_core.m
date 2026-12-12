@@ -606,6 +606,7 @@ if VERBOSE; fprintf('\tNormalizing to group mean(s) ...'); end
             
 if paramfl && tsfl && isfield(TrParami,'meanY') && isfield(InputParam.P{i},'TsInd')
     tsproc = true;
+    TrParami.TsInd = InputParam.P{i}.TsInd;
 elseif trfl
     if actparam.synthfl&& isfield(InputParam.P{i},'TrInd') && ~isempty(InputParam.P{i}.TrInd)
         if iscell(SrcParam.covarsSyn)

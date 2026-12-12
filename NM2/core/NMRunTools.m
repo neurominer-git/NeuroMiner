@@ -132,6 +132,8 @@ classdef NMRunTools
             preprocMatReport = [];
             cvDataMatReport = [];
             cvResultsReport = [];
+            assert(inp.lfl ~= 1 || isscalar(inp.varind), 'NMRunTools:preprocRequired', ...
+                'Multi-modality fusion requires PreprocData before fresh ML training.');
             if strcmpi(char(string(spec.operationMode)), 'preproc') || strcmpi(char(string(spec.operationMode)), 'preprocdata')
                 preprocSpec = struct('gridAction',spec.gridAction, 'requireComplete',true);
                 if isfield(spec,'preprocmat'), preprocSpec.preprocmat = spec.preprocmat; end
@@ -145,7 +147,7 @@ classdef NMRunTools
                 if isfield(spec,'cvDataMatFiles'), cvDataSpec.cvDataMatFiles = spec.cvDataMatFiles; end
                 [inp.gdmat, cvDataMatReport] = NMRunTools.resolveCVDataMat(NM, analind, cvDataSpec);
             elseif strcmpi(char(string(spec.operationMode)), 'results') || strcmpi(char(string(spec.operationMode)), 'cvresults')
-                cvResultsSpec = struct('requireComplete',true);
+                cvResultsSpec = struct('gridAction',spec.gridAction, 'requireComplete',true);
                 if isfield(spec,'gdanalmat'), cvResultsSpec.gdanalmat = spec.gdanalmat; end
                 if isfield(spec,'cvResultsMasterFile'), cvResultsSpec.cvResultsMasterFile = spec.cvResultsMasterFile; end
                 [inp.gdanalmat, cvResultsReport] = NMRunTools.resolveCVResults(NM, analind, cvResultsSpec);
@@ -345,7 +347,7 @@ classdef NMRunTools
             if nargin < 3 || isempty(spec), spec = struct(); end
             NMRunTools.assertAnalysisReady(NM, analind, false);
             if ~isfield(spec,'gridAction') || isempty(spec.gridAction)
-                spec.gridAction = NM.analysis{analind}.GDdims{1}.GridAct;
+                spec.gridAction = 'all';
             end
             spec.operationMode = NMRunTools.fieldOr(spec,'operationMode','results');
             spec.requireComplete = NMRunTools.fieldOr(spec,'requireComplete',true);
@@ -418,61 +420,61 @@ classdef NMRunTools
             end
             spec.requireComplete = NMRunTools.fieldOr(spec,'requireComplete',true);
             G = NMRunTools.gridActFromSpec(NM.analysis{analind}.params.cv, spec.gridAction);
-            source = '';
+            A = NM.analysis{analind};
+            validateattributes(G,{'logical'},{'size',size(A.params.cv.TrainInd)});
+            if ~NMVisRuntimeTools.singleArtifactStream(A)
+                error('NMRunTools:multiStreamVISDataMat','Precomputed VIS requires a single modality/target stream. Use scratch/resume for multi-stream visualization.');
+            end
+            source = 'caller-supplied vismat';
+            mf = ''; files = {}; vismat = [];
             if isfield(spec,'vismat') && ~isempty(spec.vismat)
                 vismat = spec.vismat;
-                source = 'caller-supplied vismat';
             elseif isfield(spec,'visDataMasterFile') && ~isempty(spec.visDataMasterFile)
                 mf = char(string(spec.visDataMasterFile));
-                if exist(mf,'file') ~= 2
-                    error('NMRunTools:missingVISDataMasterFile', 'VISdatamat master file is not readable: %s', mf);
-                end
-                S = load(mf);
-                if isfield(S,'featmat') && ~isempty(S.featmat)
-                    vismat = S.featmat;
-                elseif isfield(S,'vismat') && ~isempty(S.vismat)
-                    vismat = S.vismat;
-                else
-                    error('NMRunTools:badVISDataMasterFile', 'VISdatamat master file does not contain featmat or vismat: %s', mf);
-                end
-                source = mf;
             else
-                state = NMVisRuntimeTools.visArtifactSummary(NM, analind, struct(), struct('GridAct',G));
-                files = {};
-                if isstruct(state) && isfield(state,'files'), files = state.files; end
                 if isfield(spec,'visDataFiles') && ~isempty(spec.visDataFiles)
                     files = cellstr(spec.visDataFiles);
                 elseif isfield(spec,'visDataFile') && ~isempty(spec.visDataFile)
-                    % Backward-compatible API alias for older browser states;
-                    % the current explicit contract is visDataFiles for one or
-                    % more individual CV2-level VISdatamats.
                     vf = char(string(spec.visDataFile));
-                    if exist(vf,'file') ~= 2
-                        error('NMRunTools:missingVISDataFile', 'VISdatamat file is not readable: %s', vf);
+                    vars = whos('-file',vf);
+                    if any(ismember({vars.name},{'featmat','vismat'}))
+                        mf = vf;
+                    else
+                        files = {vf};
                     end
-                    S = load(vf);
-                    if isfield(S,'featmat') && ~isempty(S.featmat)
-                        vismat = S.featmat;
-                        source = vf;
-                        report = NMRunTools.validateVISDataMatShape(vismat, G, logical(spec.requireComplete), source);
-                        return;
-                    elseif isfield(S,'vismat') && ~isempty(S.vismat)
-                        vismat = S.vismat;
-                        source = vf;
-                        report = NMRunTools.validateVISDataMatShape(vismat, G, logical(spec.requireComplete), source);
-                        return;
-                    end
-                    files = {vf};
+                else
+                    [mf,files] = NMVisRuntimeTools.discoverVISArtifacts(NM,analind,spec);
                 end
-                vismat = cell(size(G));
-                selected = find(G(:));
-                nAssign = min(numel(selected), numel(files));
-                for ii = 1:nAssign
-                    vismat{selected(ii)} = files{ii};
-                end
-                source = sprintf('%d scanned VISdatamat file(s)', numel(files));
             end
-            report = NMRunTools.validateVISDataMatShape(vismat, G, logical(spec.requireComplete), source);
+            if ~isempty(mf)
+                vars = whos('-file',mf);
+                fields = intersect({'featmat','vismat'},{vars.name},'stable');
+                if isempty(fields)
+                    error('NMRunTools:badVISDataMasterFile','VIS master has no featmat or vismat: %s',mf);
+                end
+                S = load(mf,fields{1},'datid');
+                if ~strcmp(S.datid,NM.id)
+                    error('NMRunTools:wrongVISDataMasterId','VIS master does not match NM.id: %s',mf);
+                end
+                vismat = S.(fields{1});
+                source = mf;
+            end
+            if ~isempty(mf) || ~isempty(vismat)
+                validateattributes(vismat,{'cell'},{'size',size(G)},mfilename,'vismat');
+                present = ~cellfun(@isempty,vismat);
+                files = cellfun(@char,vismat(present),'UniformOutput',false);
+                mapped = NMRuntimeGridTools.fileGrid(files,true(size(G)),NM.id,'','VISdatamat');
+                if ~isequal(~cellfun(@isempty,mapped),present) || ~isequal(mapped(present),files)
+                    error('NMRunTools:VISPartitionMismatch','VIS grid entries do not match stored operm/ofold coordinates: %s',source);
+                end
+                vismat = mapped;
+            else
+                vismat = NMRuntimeGridTools.fileGrid(files,true(size(G)),NM.id,'','VISdatamat');
+                source = sprintf('%d coordinate-mapped VISdatamat file(s)',numel(files));
+            end
+            vismat(~G) = {[]};
+            report = NMRunTools.validateVISDataMatShape(vismat,G,logical(spec.requireComplete),source);
+            report.masterFile = mf;
         end
 
 
@@ -1182,9 +1184,7 @@ classdef NMRunTools
                 % existing VISdatamat files and computes only missing selected
                 % CV2 cells. The resolver is called read-only here only to
                 % report existing coverage; it must not switch Auto to lfl=2.
-                visSpec = struct('gridAction',spec.GridAct,'requireComplete',false);
-                if isfield(spec,'visDataMasterFile'), visSpec.visDataMasterFile = spec.visDataMasterFile; end
-                if isfield(spec,'visDataFiles'), visSpec.visDataFiles = spec.visDataFiles; end
+                visSpec = spec; visSpec.gridAction = spec.GridAct; visSpec.requireComplete = false;
                 try
                     [~, resolveReport] = NMRunTools.resolveVISDataMat(NMlocal, analind, visSpec);
                 catch ME
@@ -1192,10 +1192,7 @@ classdef NMRunTools
                 end
                 mode = 'scratch';
             elseif any(strcmp(mode,{'visdatamat','visdata','vis'}))
-                visSpec = struct('gridAction',spec.GridAct,'requireComplete',true);
-                if isfield(spec,'vismat'), visSpec.vismat = spec.vismat; end
-                if isfield(spec,'visDataMasterFile'), visSpec.visDataMasterFile = spec.visDataMasterFile; end
-                if isfield(spec,'visDataFiles'), visSpec.visDataFiles = spec.visDataFiles; end
+                visSpec = spec; visSpec.gridAction = spec.GridAct; visSpec.requireComplete = true;
                 [spec.vismat, resolveReport] = NMRunTools.resolveVISDataMat(NMlocal, analind, visSpec);
                 mode = 'visdatamat';
             elseif ~strcmp(mode,'scratch')
@@ -1216,6 +1213,7 @@ classdef NMRunTools
             if strcmp(mode,'visdatamat')
                 inp.lfl = 2;
                 inp.vismat = spec.vismat;
+                inp.HideGridAct = false; % Preserve the validated grid in nk_VisModelsPrep case 99.
             else
                 inp.lfl = 1;
             end
@@ -1240,25 +1238,8 @@ classdef NMRunTools
         end
 
         function report = validateVISDataMatShape(vismat, GridAct, requireComplete, source)
-            if nargin < 4, source = ''; end
-            if ~iscell(vismat)
-                error('NMRunTools:badVISDataMatShape', 'VISdatamat payload must be a cell array. Source: %s', source);
-            end
-            if ~isequal(size(vismat), size(GridAct))
-                error('NMRunTools:badVISDataMatSize', 'VISdatamat has size %s, but GridAct has size %s. Source: %s', ...
-                    mat2str(size(vismat)), mat2str(size(GridAct)), source);
-            end
             selected = logical(GridAct);
-            present = false(size(GridAct));
-            for ii = 1:numel(vismat)
-                v = vismat{ii};
-                if isempty(v), continue; end
-                if ischar(v) || isstring(v)
-                    present(ii) = exist(char(string(v)), 'file') == 2;
-                else
-                    present(ii) = true;
-                end
-            end
+            present = ~cellfun(@isempty,vismat);
             nSelected = nnz(selected);
             nPresent = nnz(present & selected);
             missing = nSelected - nPresent;
@@ -1267,7 +1248,7 @@ classdef NMRunTools
                     'VISdatamat payload is incomplete for selected CV2 cells: %d/%d present. Source: %s', nPresent, nSelected, source);
             end
             report = struct('ok',missing==0 || ~requireComplete, 'message',sprintf('%d/%d selected VISdatamat entries present.', nPresent, nSelected), ...
-                'source',source, 'nSelected',nSelected, 'nPresent',nPresent, 'nMissing',missing);
+                'source',source, 'nSelected',nSelected, 'nPresent',nPresent, 'nMissing',missing, 'availableGrid',present & selected);
         end
 
         function report = validateMLIDataMatShape(mlimat, GridAct, requireComplete, source)
@@ -1359,7 +1340,6 @@ classdef NMRunTools
                      'nk_MLOptimizerPrep initializes GridAct as false and requires explicit CV2-grid selection before proceeding; ', ...
                      'pass gridAction=''all'' or an explicit logical GridAct matrix.']);
             end
-            spec.gridAction = spec.gridAction;
             spec.hideGrid = NMRunTools.fieldOr(spec,'hideGrid',false);
             spec.debugall = NMRunTools.fieldOr(spec,'debugall',false);
             spec.debugopt = NMRunTools.fieldOr(spec,'debugopt',false);

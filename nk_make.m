@@ -1,13 +1,20 @@
-function nk_make(srcdir)
+function nk_make(srcdir,useAVX2)
 % =========================================================================
-% function nk_make(srcdir)
+% function nk_make(srcdir,useAVX2)
 % -------------------------------------------------------------------------
 % Inputs:
 % srcdir            :       source directory of files (<nm root>/cfiles)
+% useAVX2           :       optional true for an AVX2-capable host (default false)
 % This function compiles all C files needed for NM
 % =========================================================================
 % (c) Nikolaos Koutsouleris 01/2017
 
+arguments
+    srcdir (1,1) string
+    useAVX2 (1,1) logical = false
+end
+
+nk_make_distance(srcdir,useAVX2)
 cd(srcdir)
 
     make('sumskipnan.cpp')

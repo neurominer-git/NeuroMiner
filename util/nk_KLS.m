@@ -11,7 +11,10 @@ function [KLS, P, Q] = nk_KLS(S,T)
 % Compute kernel-density estimates
 [~,Sd] = kde(S); [~,Pd] = kde(T);
 % Compute PDFs over the density estimates
-P = normpdf(Sd,mean(Sd),std(Sd))+eps; Q = normpdf(Pd,mean(Pd),std(Pd))+eps;
+s = std(Sd);
+t = std(Pd);
+P = nm_stdnormal_pdf((Sd-mean(Sd))./s)./s+eps;
+Q = nm_stdnormal_pdf((Pd-mean(Pd))./t)./t+eps;
 % Compute symmetric KL divergence
 D = 0; 
 for i=1:numel(P)

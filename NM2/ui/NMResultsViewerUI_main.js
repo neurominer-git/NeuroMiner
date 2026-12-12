@@ -7482,21 +7482,21 @@ Score: ${Number(p.y).toFixed(4)}`;
    * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
    */
   function dcaFromVectors(v, maxProb, stepSize, label){
-    const pairs = vectorPairs(v).filter(x => x.probability >= 0 && x.probability <= 1);
-    const maxP = Math.max(0.05, Math.min(1, Number(maxProb || 1)));
-    const step = Math.max(0.005, Math.min(0.2, Number(stepSize || 0.05)));
-    if(pairs.length < 3 || new Set(pairs.map(x => x.label)).size < 2) return {label:label || String(v && v.label || ''), points:[]};
+    const probabilities = arr(v.probabilities), labels = arr(v.labels);
+    if(labels.length !== probabilities.length) throw new Error('DCA labels and probabilities must share one observation axis.');
+    const pairs = labels.map((label,i) => ({label, probability:probabilities[i]}))
+      .filter(x => Number.isFinite(x.label) && Number.isFinite(x.probability));
+    if(new Set(pairs.map(x => x.label)).size < 2 || pairs.some(x => (x.label !== 0 && x.label !== 1) || x.probability < 0 || x.probability > 1)) return {label, points:[]};
     const n = pairs.length, prevalence = pairs.filter(x => x.label === 1).length / n;
-    const points = [];
-    for(let t=0; t<=maxP + step*0.25; t += step){
-      const thr = Math.min(t, maxP);
-      const denom = Math.max(1e-9, 1-thr);
+    const points = [], nSteps = Math.ceil(maxProb / stepSize - 1e-12);
+    for(let i=0; i<=nSteps; i++){
+      const thr = i === nSteps ? maxProb : Number((i * stepSize).toPrecision(15));
+      const weight = thr / (1-thr);
       const tp = pairs.filter(x => x.label === 1 && x.probability >= thr).length;
       const fp = pairs.filter(x => x.label === 0 && x.probability >= thr).length;
-      points.push({threshold:thr, model:(tp/n) - (fp/n)*(thr/denom), treatAll:prevalence - (1-prevalence)*(thr/denom), treatNone:0});
-      if(thr >= maxP) break;
+      points.push({threshold:thr, model:thr === 1 ? NaN : tp/n - (fp/n)*weight, treatAll:thr === 1 ? NaN : prevalence - (1-prevalence)*weight, treatNone:0});
     }
-    return {label:label || String(v && v.label || ''), points};
+    return {label, points};
   }
   /**
    * recomputeCalibrationPayloadFromVectors  Provide the recompute calibration payload from vectors helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
@@ -7524,122 +7524,24 @@ Score: ${Number(p.y).toFixed(4)}`;
    * payload.probability: browser-side field consumed from payload while translating UI state to MATLAB-service requests.
    */
   function recomputeDcaPayloadFromVectors(payload, maxProb, stepSize){
-    payload = enrichDcaPayloadVectors(payload);
-    const active = payload && payload.dca && payload.dca.activeVectors || payload && payload.probability && payload.probability.activeVectors;
+    const active = payload.probability.activeVectors;
     if(!active) return null;
     const out = Object.assign({}, payload);
-    out.dca = Object.assign({}, payload.dca || {});
-    out.dca.maxProb = Math.max(0.05, Math.min(1, Number(maxProb || 1)));
-    out.dca.stepSize = Math.max(0.005, Math.min(0.2, Number(stepSize || 0.05)));
-    out.dca.active = dcaFromVectors(active, out.dca.maxProb, out.dca.stepSize, (payload.dca && payload.dca.activeLabel) || active.label || 'Active');
-    out.dca.train = out.dca.active;
-    const ref = payload && payload.dca && payload.dca.referenceVectors || payload && payload.probability && payload.probability.referenceVectors;
-    if(ref) out.dca.reference = dcaFromVectors(ref, out.dca.maxProb, out.dca.stepSize, (payload.dca && payload.dca.referenceLabel) || ref.label || 'Discovery/CV');
-    out.dca.ok = arr(out.dca.active.points).length > 0;
-    return out;
-  }
-  /**
-   * enrichDcaPayloadVectors  Provide the enrich dca payload vectors helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-   * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function enrichDcaPayloadVectors(payload){
-    if(!payload) return payload;
-    const out = Object.assign({}, payload);
-    out.dca = Object.assign({}, out.dca || {});
-    const pr = out.probability || {};
-    if(!out.dca.activeVectors && pr.activeVectors) out.dca.activeVectors = pr.activeVectors;
-    if(!out.dca.referenceVectors && pr.referenceVectors) out.dca.referenceVectors = pr.referenceVectors;
-    return out;
-  }
-  /**
-   * dcaPointAtThreshold  Provide the dca point at threshold helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-   * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function dcaPointAtThreshold(a, b, t){
-    const ta = Number(a && a.threshold), tb = Number(b && b.threshold);
-    if(!Number.isFinite(ta) || !Number.isFinite(tb) || tb === ta) return null;
-    const u = Math.max(0, Math.min(1, (Number(t)-ta)/(tb-ta)));
-    /**
-     * interp  Provide the interp helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-     * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-     */
-    const interp = key => {
-      const av = Number(a && a[key]), bv = Number(b && b[key]);
-      return Number.isFinite(av) && Number.isFinite(bv) ? av + (bv-av)*u : NaN;
-    };
-    return {threshold:Number(t), model:interp('model'), treatAll:interp('treatAll'), treatNone:interp('treatNone')};
-  }
-  /**
-   * normalizeDcaPoint  Normalize dca point payloads into the browser-side model used by the UI.
-   * It is a normalization helper that makes heterogeneous backend/browser values safe for downstream UI rendering.
-   */
-  function normalizeDcaPoint(p){
-    if(!p) return null;
-    const q = {threshold:Number(p.threshold), model:Number(p.model), treatAll:Number(p.treatAll), treatNone:Number(p.treatNone)};
-    return Number.isFinite(q.threshold) ? q : null;
-  }
-  /**
-   * normalizeDcaPoints  Normalize dca points payloads into the browser-side model used by the UI.
-   * It is a normalization helper that makes heterogeneous backend/browser values safe for downstream UI rendering.
-   */
-  function normalizeDcaPoints(points){
-    return arr(points).map(normalizeDcaPoint).filter(Boolean).sort((a,b)=>a.threshold-b.threshold);
-  }
-  /**
-   * dcaRenderedCurvePayload  Provide the dca rendered curve payload helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-   * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function dcaRenderedCurvePayload(activePoints, referencePoints, dca){
-    const active = normalizeDcaPoints(activePoints);
-    if(active.length < 2) return null;
-    const ref = normalizeDcaPoints(referencePoints);
-    const d = Object.assign({}, dca || {});
-    d.active = Object.assign({}, d.active || {}, {points:active});
-    d.train = d.active;
-    if(ref.length) d.reference = Object.assign({}, d.reference || {}, {points:ref});
-    d.ok = true;
-    return {dca:d};
-  }
-  /**
-   * dcaPointsForRange  Provide the dca points for range helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-   * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function dcaPointsForRange(points, maxProb){
-    const maxP = Math.max(0.05, Math.min(1, Number(maxProb || 1)));
-    const src = normalizeDcaPoints(points);
-    if(!src.length) return [];
-    const out = src.filter(p => p.threshold <= maxP + 1e-9);
-    for(let i=0;i<src.length-1;i++){
-      if(src[i].threshold < maxP && src[i+1].threshold > maxP){
-        const boundary = dcaPointAtThreshold(src[i], src[i+1], maxP);
-        if(boundary) out.push(boundary);
-        break;
-      }
+    const dca = out.dca = Object.assign({}, payload.dca);
+    dca.maxProb = Math.max(0.05, Math.min(1, Number(maxProb)));
+    dca.stepSize = Math.max(0.005, Math.min(0.2, Number(stepSize)));
+    dca.active = dcaFromVectors(active, dca.maxProb, dca.stepSize, dca.activeLabel);
+    dca.train = dca.active;
+    if(arr(dca.reference.points).length){
+      dca.reference = dcaFromVectors(payload.probability.referenceVectors, dca.maxProb, dca.stepSize, dca.referenceLabel);
+      dca.oocv = dca.active;
     }
-    return out.filter((p,idx,a) => idx === 0 || Math.abs(p.threshold-a[idx-1].threshold) > 1e-9);
-  }
-  /**
-   * dcaRangePayloadFromExistingCurves  Provide the dca range payload from existing curves helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
-   * It supports Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   * payload.dca: browser-side field consumed from payload while translating UI state to MATLAB-service requests.
-   */
-  function dcaRangePayloadFromExistingCurves(payload, maxProb, stepSize){
-    const dca = payload && payload.dca || {};
-    const activeSource = (dca.active && arr(dca.active.points).length ? dca.active : dca.train);
-    const activePts = dcaPointsForRange(activeSource && activeSource.points, maxProb);
-    if(activePts.length < 2) return null;
-    const out = Object.assign({}, payload);
-    out.dca = Object.assign({}, dca);
-    out.dca.maxProb = Math.max(0.05, Math.min(1, Number(maxProb || 1)));
-    out.dca.stepSize = Math.max(0.005, Math.min(0.2, Number(stepSize || dca.stepSize || 0.05)));
-    out.dca.active = Object.assign({}, activeSource || {}, {points:activePts});
-    out.dca.train = out.dca.active;
-    if(dca.reference && arr(dca.reference.points).length){
-      out.dca.reference = Object.assign({}, dca.reference, {points:dcaPointsForRange(dca.reference.points, out.dca.maxProb)});
-    }
-    out.dca.ok = true;
-    out.dca.rangeFromCachedCurves = true;
+    dca.ok = dca.active.points.length > 0 && (!arr(payload.dca.reference.points).length || dca.reference.points.length > 0);
     return out;
+  }
+  // Net benefit at threshold 1 is singular; do not plot it as a finite value.
+  function dcaPlotPoints(points){
+    return arr(points).filter(p => p.threshold < 1);
   }
   /**
    * workspace  Provide the workspace helper used by Results Viewer browser page for classification, regression, OOCV, QC and subject-level result inspection.
@@ -10278,9 +10180,9 @@ Score: ${Number(p.y).toFixed(4)}`;
     const yMin = ys.length ? Math.min(...ys, 0) : -0.05, yMax = ys.length ? Math.max(...ys, 0.05) : 0.1;
     const xLim = [0, Number(dca.maxProb || 1)], yLim = [yMin * 1.08, yMax * 1.08];
     const w = 660, h = 410, m = {left:82,right:28,top:26,bottom:74};
-    const ax = plotTools().cartesianAxes({w,h,m,xLim,yLim,xTicks:niceTicks(xLim[0],xLim[1],6),yTicks:niceTicks(yLim[0],yLim[1],6),xFmt:formatProbTick,yFmt:fmtTick,xLabel:'Probability threshold',yLabel:'Net benefit',xLabelY:h-22,lockLabelPositions:true});
+    const ax = plotTools().cartesianAxes({w,h,m,xLim,yLim,xTicks:niceTicks(xLim[0],xLim[1],6),yTicks:niceTicks(yLim[0],yLim[1],6),xLabel:'Probability threshold',yLabel:'Net benefit',xLabelY:h-22,lockLabelPositions:true});
     const curveLines = curves.map(c => {
-      const pts = normalizeDcaPoints(c.points);
+      const pts = dcaPlotPoints(c.points);
       const model = lineSvg(pts, 'threshold', 'model', ax);
       const treatAll = lineSvg(pts, 'threshold', 'treatAll', ax);
       return `<g><polyline points="${treatAll}" style="fill:none;stroke:${esc(c.color || '#2563eb')};stroke-width:1.3;stroke-dasharray:5 4;opacity:.42"><title>${esc(c.label || '')} treat all</title></polyline><polyline points="${model}" style="fill:none;stroke:${esc(c.color || '#2563eb')};stroke-width:2.2;opacity:.94"><title>${esc(c.label || '')} model</title></polyline></g>`;
@@ -10348,11 +10250,6 @@ Score: ${Number(p.y).toFixed(4)}`;
   /**
    * renderDcaPanel  Render the dca panel UI region from current browser state.
    * It is a browser rendering helper: it updates DOM or SVG state from already retrieved NeuroMiner payloads and does not define new scientific results.
-   * panel.__rvDcaBaseIdentity: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
-   * panel.__rvDcaBasePayload: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
-   * panel.__rvDcaPayload: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
-   * panel.__rvDcaRenderedCurvePayload: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
-   * panel.dataset: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
    * panel.querySelector: browser-side field consumed from panel while translating UI state to MATLAB-service requests.
    * payload.dca: browser-side field consumed from payload while translating UI state to MATLAB-service requests.
    * payload.message: browser-side field consumed from payload while translating UI state to MATLAB-service requests.
@@ -10361,22 +10258,13 @@ Score: ${Number(p.y).toFixed(4)}`;
    */
   function renderDcaPanel(panel, payload){
     if(!panel) return;
-    payload = enrichDcaPayloadVectors(payload || {});
     const dca = payload.dca || {};
     const body = panel.querySelector('.rvWorkspaceItemBody'); if(!body) return;
-    const method = payload.method || VIEW_OPTIONS.probMethod || 'platt';
     if(dca.multi && arr(dca.curves).length){ renderMultiDcaPanel(panel, payload); return; }
-    const identity = panel.dataset.actionIdentity || actionIdentityKey('dca', method);
-    if(panel.__rvDcaBaseIdentity !== identity || !panel.__rvDcaBasePayload){
-      panel.__rvDcaBaseIdentity = identity;
-      panel.__rvDcaBasePayload = payload;
-    }
-    panel.__rvDcaPayload = payload;
     if(!dca.ok){ body.innerHTML = `<div class="rvPanelNotice">${esc(dca.message || payload.message || 'DCA panel could not be generated.')}</div>`; return; }
-    const pts = normalizeDcaPoints((dca.active && dca.active.points) || (dca.train && dca.train.points));
+    const pts = dcaPlotPoints((dca.active && dca.active.points) || (dca.train && dca.train.points));
     const ref = dca.reference || {};
-    const refPts = normalizeDcaPoints(ref.points);
-    panel.__rvDcaRenderedCurvePayload = dcaRenderedCurvePayload(pts, refPts, dca);
+    const refPts = dcaPlotPoints(ref.points);
     const showRef = ref && refPts.length && VIEW_OPTIONS.showCvReferenceDca !== false;
     let ys = [];
     pts.forEach(p => { ys.push(Number(p.model), Number(p.treatAll), Number(p.treatNone)); });
@@ -10385,39 +10273,29 @@ Score: ${Number(p.y).toFixed(4)}`;
     const yMin = ys.length ? Math.min(...ys, 0) : -0.05, yMax = ys.length ? Math.max(...ys, 0.05) : 0.1;
     const xLim = [0, Number(dca.maxProb || 1)], yLim = [yMin * 1.08, yMax * 1.08];
     const w = 620, h = 380, m = {left:82,right:26,top:26,bottom:70};
-    const ax = plotTools().cartesianAxes({w,h,m,xLim,yLim,xTicks:niceTicks(xLim[0],xLim[1],6),yTicks:niceTicks(yLim[0],yLim[1],6),xFmt:formatProbTick,yFmt:fmtTick,xLabel:'Probability threshold',yLabel:'Net benefit',xLabelY:h-22,lockLabelPositions:true});
+    const ax = plotTools().cartesianAxes({w,h,m,xLim,yLim,xTicks:niceTicks(xLim[0],xLim[1],6),yTicks:niceTicks(yLim[0],yLim[1],6),xLabel:'Probability threshold',yLabel:'Net benefit',xLabelY:h-22,lockLabelPositions:true});
     const model = lineSvg(pts, 'threshold', 'model', ax);
     const treatAll = lineSvg(pts, 'threshold', 'treatAll', ax);
-    const treatNone = lineSvg(pts, 'threshold', 'treatNone', ax);
+    const treatNone = lineSvg([{threshold:0,treatNone:0},{threshold:xLim[1],treatNone:0}], 'threshold', 'treatNone', ax);
     const refModel = showRef ? lineSvg(refPts, 'threshold', 'model', ax) : '';
     const refAll = showRef ? lineSvg(refPts, 'threshold', 'treatAll', ax) : '';
-    const refNone = showRef ? lineSvg(refPts, 'threshold', 'treatNone', ax) : '';
     const refToggle = ref && refPts.length ? `<label><input class="rvDcaCvRefToggle" type="checkbox"${VIEW_OPTIONS.showCvReferenceDca !== false ? ' checked' : ''}> Show CV reference</label>` : '';
     const activeLabel = dca.activeLabel || (dca.active && dca.active.label) || 'Active';
     const referenceLabel = dca.referenceLabel || ref.label || 'Discovery/CV';
-    const legendRowCount = showRef ? 4 : 3;
+    const legendRowCount = showRef ? 5 : 3;
     const legendX = m.left + 18;
     const legendY = Math.max(m.top + 14, h - m.bottom - legendRowCount * 22 - 12);
-    const dcaLegendRows = `<g><line class="rvDcaModel" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Model (${esc(activeLabel)})</text></g><g transform="translate(0 22)"><line class="rvDcaAll" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Treat all</text></g><g transform="translate(0 44)"><line class="rvDcaNone" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Treat none</text></g>${showRef ? `<g transform="translate(0 66)"><line x1="0" y1="0" x2="28" y2="0" style="stroke:#808080;stroke-width:1.7"/><text x="36" y="5">Model (${esc(referenceLabel)})</text></g>` : ''}`;
-    body.innerHTML = `<div class="rvPanelControls"><label>Max prob. <input class="rvMaxProb" type="number" min="0.05" max="1" step="0.01" value="${Number(dca.maxProb || 1).toFixed(2)}"></label><label>Step <input class="rvStep" type="number" min="0.005" max="0.2" step="0.005" value="${Number(dca.stepSize || 0.05).toFixed(3)}"></label>${refToggle}</div><svg class="rvPanelSvg" viewBox="0 0 ${w} ${h}">${ax.svg}${showRef ? `<polyline points="${refModel}" style="fill:none;stroke:#808080;stroke-width:1.7;opacity:.55"/><polyline points="${refAll}" style="fill:none;stroke:#808080;stroke-width:1.2;stroke-dasharray:5 4;opacity:.45"/><polyline points="${refNone}" style="fill:none;stroke:#808080;stroke-width:1.2;stroke-dasharray:2 4;opacity:.45"/>` : ''}<polyline class="rvDcaModel" points="${model}"/><polyline class="rvDcaAll" points="${treatAll}"/><polyline class="rvDcaNone" points="${treatNone}"/><g class="rvPanelLegend rvDcaLowerLeftLegend" transform="translate(${legendX} ${legendY})">${dcaLegendRows}</g></svg>`;
+    const dcaLegendRows = `<g><line class="rvDcaModel" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Model (${esc(activeLabel)})</text></g><g transform="translate(0 22)"><line class="rvDcaAll" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Treat all${showRef ? ` (${esc(activeLabel)})` : ''}</text></g><g transform="translate(0 44)"><line class="rvDcaNone" x1="0" y1="0" x2="28" y2="0"/><text x="36" y="5">Treat none</text></g>${showRef ? `<g transform="translate(0 66)"><line x1="0" y1="0" x2="28" y2="0" style="stroke:#808080;stroke-width:1.7"/><text x="36" y="5">Model (${esc(referenceLabel)})</text></g><g transform="translate(0 88)"><line x1="0" y1="0" x2="28" y2="0" style="stroke:#808080;stroke-width:1.2;stroke-dasharray:5 4"/><text x="36" y="5">Treat all (${esc(referenceLabel)})</text></g>` : ''}`;
+    body.innerHTML = `<div class="rvPanelControls"><label>Max prob. <input class="rvMaxProb" type="number" min="0.05" max="1" step="0.01" value="${Number(dca.maxProb || 1).toFixed(2)}"></label><label>Step <input class="rvStep" type="number" min="0.005" max="0.2" step="0.005" value="${Number(dca.stepSize || 0.05).toFixed(3)}"></label>${refToggle}</div><svg class="rvPanelSvg" viewBox="0 0 ${w} ${h}">${ax.svg}${showRef ? `<polyline points="${refModel}" style="fill:none;stroke:#808080;stroke-width:1.7;opacity:.55"/><polyline points="${refAll}" style="fill:none;stroke:#808080;stroke-width:1.2;stroke-dasharray:5 4;opacity:.45"/>` : ''}<polyline class="rvDcaModel" points="${model}"/><polyline class="rvDcaAll" points="${treatAll}"/><polyline class="rvDcaNone" points="${treatNone}"/><g class="rvPanelLegend rvDcaLowerLeftLegend" transform="translate(${legendX} ${legendY})">${dcaLegendRows}</g></svg>`;
     const requestUpdate = debounce(async () => {
       try{
         const maxProb = Number(body.querySelector('.rvMaxProb').value || 1);
         const stepSize = Number(body.querySelector('.rvStep').value || 0.05);
-        const currentPayload = enrichDcaPayloadVectors(panel.__rvDcaPayload || payload);
-        const basePayload = enrichDcaPayloadVectors(panel.__rvDcaBasePayload || currentPayload);
-        const renderedPayload = panel.__rvDcaRenderedCurvePayload || null;
-        const local = dcaRangePayloadFromExistingCurves(renderedPayload, maxProb, stepSize)
-          || recomputeDcaPayloadFromVectors(currentPayload, maxProb, stepSize)
-          || recomputeDcaPayloadFromVectors(basePayload, maxProb, stepSize)
-          || dcaRangePayloadFromExistingCurves(currentPayload, maxProb, stepSize)
-          || dcaRangePayloadFromExistingCurves(basePayload, maxProb, stepSize);
+        const local = recomputeDcaPayloadFromVectors(payload, maxProb, stepSize);
         if(local && local.dca && local.dca.ok){
-          if(!local.probability && currentPayload && currentPayload.probability) local.probability = currentPayload.probability;
-          panel.__rvDcaPayload = enrichDcaPayloadVectors(local);
-          renderDcaPanel(panel, panel.__rvDcaPayload);
+          renderDcaPanel(panel, local);
         } else {
-          setMsg('DCA range update requires cached probability vectors or cached DCA curves; the existing plot was left unchanged and no MATLAB round-trip was issued.', 'warn');
+          setMsg('DCA update requires valid cached probability vectors; the existing plot was left unchanged and no MATLAB round-trip was issued.', 'warn');
         }
       }catch(err){ setMsg(`DCA update failed: ${err.message || String(err)}`, 'danger'); }
     }, 120);

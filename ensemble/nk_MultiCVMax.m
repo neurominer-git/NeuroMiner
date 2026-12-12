@@ -179,8 +179,8 @@ switch EnsStrat.ConstructMode
             % ε-constraint on perf; pick by weighted rank inside the admissible pool
             pool = find(perf_slack_mask(cand_perf));
             if isempty(pool), pool = 1:numel(cand_idx); end
-            rP   = tiedrank( cmpMax * -cand_perf(pool) + (~cmpMax) * cand_perf(pool) );
-            rD   = tiedrank(-cand_div(pool)); % higher diversity → smaller rank
+            rP   = nm_tiedrank( cmpMax * -cand_perf(pool) + (~cmpMax) * cand_perf(pool) );
+            rD   = nm_tiedrank(-cand_div(pool)); % higher diversity → smaller rank
             rComb= rP + EnsStrat.EntropyWeight * rD;
             [~,iRel] = min(rComb);
             indRel   = pool(iRel);
@@ -264,8 +264,8 @@ switch EnsStrat.ConstructMode
             poolmask = perf_slack_mask(cand_perf);
             idxPool  = find(poolmask);
             if isempty(idxPool), idxPool = 1:numel(pool); end
-            rP   = tiedrank( cmpMax * -cand_perf(idxPool) + (~cmpMax) * cand_perf(idxPool) );
-            rD   = tiedrank(-cand_div(idxPool));
+            rP   = nm_tiedrank( cmpMax * -cand_perf(idxPool) + (~cmpMax) * cand_perf(idxPool) );
+            rD   = nm_tiedrank(-cand_div(idxPool));
             rComb= rP + EnsStrat.EntropyWeight * rD;
             [~,iRel] = min(rComb);
             jRel     = idxPool(iRel);

@@ -6,16 +6,11 @@ if m1~=m2
     error('Y and G must have same number of observations! Check your inputs!')
 end
 if ~exist('type','var')
-    typ = 'pearson';
-else
-    typ = type;
+    type = 'pearson';
 end
-T=[]; P=[];Pfdr=[];
-switch typ
-    case 'pearson'
-        if ~isempty(which('fastcorr')); typ = 'pearson_fast'; end
-    case 'spearman'
-        %if ~isempty(which('spear')); typ = 'spearman_fast'; end
+Pfdr=[];
+if strcmp(type,'pearson') && ~isempty(which('fastcorr'))
+    type = 'pearson_fast';
 end
 % Remove rows with Nan [if you don't want this, you may consider imputing
 % data before running this script]
@@ -32,21 +27,24 @@ for i=1:n2
         tY = tY(ix); tG = tG(ix);
         N(i,j) = sum(ix);
         
-        switch typ
+        switch type
             case 'pearson'
                 c = corrcoef(tY,tG);
                 C(i,j) = c(1,2);
-                if nargout > 1
-                    [T(i,j), P(i,j)] = pvalPearson('b',C(i,j),m1);
-                end                
             case 'pearson_fast'
                 C(i,j) = fastcorr(tY,tG);
-                if nargout > 1, [T(i,j), P(i,j)] = pvalPearson('b',C(i,j),m1); end
             case 'spearman'
-                [C(i,j), P(i,j)] = corr(tY,tG,'type',typ); % requires Statistics and Machine Learning Toolbox 
+                if nargout >= 4
+                    [C(i,j),P(i,j)] = nm_corr(tY,tG,'spearman','all');
+                else
+                    C(i,j) = nm_corr(tY,tG,'spearman','all');
+                end 
             case 'spearman_fast'
                 [C(i,j),P(i,j)] = spear(tY,tG);
-        end   
+        end
+        if nargout > 1 && any(strcmp(type,{'pearson','pearson_fast'}))
+            [T(i,j),P(i,j)] = pvalPearson(C(i,j),m1);
+        end
     end
 end
 
@@ -54,18 +52,11 @@ if nargout == 5
      [~,~,~, Pfdr] = fdr_bh(P,0.05);
 end
 
-function [t,p] = pvalPearson(tail, rho, n)
+function [t,p] = pvalPearson(rho, n)
 %PVALPEARSON Tail probability for Pearson's linear correlation.
 t = rho.*sqrt((n-2)./(1-rho.^2)); % +/- Inf where rho == 1
-switch tail
-case 'b' % 'both or 'ne'
     try
         p = 2*spm_Tcdf(-abs(t),n-2);
     catch
         p= NaN;
     end
-case 'r' % 'right' or 'gt'
-    p = spm_Tcdf(-t,n-2);
-case 'l' % 'left' or 'lt'
-    p = spm_Tcdf(t,n-2);
-end

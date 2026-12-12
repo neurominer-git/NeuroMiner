@@ -29,5 +29,5 @@ IN.SSerror  = vecnorm(IN.Res - nm_nanmean(IN.Res)).^2;
 IN.dferror = size(Y,1) - IN.df - 1;
 IN.R2 = IN.SSeffect ./ IN.SStotal;
 IN.F = (IN.SSeffect / IN.df) ./ (IN.SSerror / IN.dferror);
-IN.p = 1 - fcdf(IN.F,IN.df,IN.dferror);
+IN.p = 1 - nm_fcdf(IN.F,IN.df,IN.dferror);
 

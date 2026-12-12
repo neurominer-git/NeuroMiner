@@ -88,6 +88,10 @@ nMD = numel(MD);
 if ~MD, nMD = 0; end
 
 if ~isfield(IN,'meanY') || isempty(IN.meanY)  
+    if ~any(indGS) && nMD > 0
+        error('nk_PerfRemMeanDiffObj:MissingReference', ...
+            'Offset correction requires a source reference population. No source observations are available in the training partition.');
+    end
     % Compute overall mean of the data to be adjusted in non-zero indices
     IN.meanY = mfunc(Y(indGS,:));
 end
@@ -128,9 +132,6 @@ for i=1:nMD
         % if not, compute the destination-group specific mean 
         if VERBOSE, fprintf('\nNeither saved group mean or source group exists for destination group %g. Use destination group to compute means',MD(i)); end
         meanGi = mfunc(Y(IN.dIND == MD(i),:));
-        if all(indGS == 0) 
-            IN.meanY = nm_nanmean(Y(indGD,:)); 
-        end
     end
     
     % Remove offsets between destination group and meanY.

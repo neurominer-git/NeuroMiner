@@ -252,7 +252,7 @@ for curlabel = 1:nl
                 improvement = (dir==1) * (mu - best_cost) + (dir==-1) * (best_cost - mu);
                 improvement = improvement + jitter ;
                 Z = improvement ./ sigma;
-                EI_vec = max(0, improvement) .* normcdf(Z) + sigma .* normpdf(Z);
+                EI_vec = max(0, improvement) .* (0.5*erfc(-Z/sqrt(2))) + sigma .* nm_stdnormal_pdf(Z);
         
                 EI = zeros(nPs,1);
                 EI(notVisited) = EI_vec;

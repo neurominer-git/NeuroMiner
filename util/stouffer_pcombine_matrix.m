@@ -20,7 +20,7 @@ function p_comb = stouffer_pcombine_matrix(pvals)
     z_comb = sum(z, 2) ./ sqrt(k);
 
     % Convert back to one-tailed p-values
-    p_comb = 1 - normcdf(z_comb);
+    p_comb = 1 - 0.5*erfc(-z_comb/sqrt(2));
 
     % If no valid entries, return NaN
     p_comb(k == 0) = NaN;

@@ -154,7 +154,7 @@ function U = copula_transform(X)
     U = zeros(size(X));
     for j = 1:size(X,2)
         % tiedrank handles ties by averaging ranks
-        r = tiedrank(X(:,j));
+        r = nm_tiedrank(X(:,j));
         U(:,j) = r / (n + 1);
     end
 end

@@ -17,7 +17,7 @@ function [TargParam_sorted, IN] = nk_SortComponents(matrix1, matrix2, IN)
 %matrix2 = TargParam{IN.actind}.(IN.mpp).(IN.vecname);
 
 % Step 1: Calculate correlation between the columns of matrix1 and matrix2
-correlations = corr(matrix1, matrix2);
+correlations = nm_corr(matrix1,matrix2,'pearson','all');
 
 % Step 2: Create a mapping between the columns of matrix1 and matrix2
 numColumnsMatrix2 = size(matrix2, 2);

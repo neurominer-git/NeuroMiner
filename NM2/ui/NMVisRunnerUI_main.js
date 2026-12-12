@@ -244,7 +244,7 @@
     const rows = sel.map(a => {
       const S = artifactSummaryForIndex(a.index);
       const rec = currentMode() === 'visdatamat' ? 'visdatamat' : 'scratch';
-      const stage = currentMode() === 'auto' ? autoStageText(S) : modeLabel(rec);
+      const stage = currentMode() === 'auto' ? 'Scratch/resume' : modeLabel(rec);
       return `<tr title="${esc(S.message || '')}"><td>Analysis ${esc(a.index)}</td><td>${esc(stage)}</td><td>${esc(S.coverageText || 'not found')}</td><td class="nmRuntimeArtifactPath">${esc(S.rootdir || '')}</td></tr>`;
     });
     host.innerHTML = '<div class="nmRuntimeArtifactTitle">VISdatamat artifact inventory</div>' +
@@ -285,7 +285,7 @@
       paths,
       title:'VISdataMaster / VISdatamat override files',
       emptyText:'No VISdata artifact selected yet. Use Pick file(s)… to add files.',
-      onChange:(nextPaths)=>{ MANUAL_FILES = visArtifactFileSpec(nextPaths); renderOptions(); if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged(); }
+      onChange:nextPaths=>applyManualFiles(nextPaths).catch(err=>{ renderOptions(); setMsg(err.message,'danger'); })
     };
     if(window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.create === 'function'){
       if(!MANUAL_FILE_LIST){
@@ -324,6 +324,7 @@
    * Side effects: updates DOM markup, CSS classes or control state for the active browser page.
    */
   function artifactGrid(gridInfo){
+    if(manualMode() !== 'none') return gridInfo.GridAct;
     if(effectiveMode() !== 'visdatamat') return null;
     const selected = selectedAnalyses();
     const masks = selected.map(a => ({index:a.index,gridAct:artifactSummaryForIndex(a.index).availableGrid}));
@@ -368,21 +369,6 @@
     });
   }
 
-
-  /**
-   * autoStageText  Build the auto stage text shown to users in the browser UI.
-   * It supports visualization runtime runner page at a local helper boundary rather than changing MATLAB-side NeuroMiner state.
-   */
-  function autoStageText(S){
-    const nA = Number(S && S.nAvailable);
-    const nE = Number(S && S.nExpected);
-    if(Number.isFinite(nA) && Number.isFinite(nE) && nE > 0){
-      if(nA >= nE) return 'Scratch/resume: all selected cells already available';
-      if(nA > 0) return `Scratch/resume: compute ${Math.max(0,nE-nA)} missing cells`;
-      return 'Scratch/resume: compute selected cells';
-    }
-    return 'Scratch/resume';
-  }
 
   /**
    * selectedArtifactSummaries  Apply the ed artifact summaries selection to browser state and dependent controls.
@@ -433,6 +419,7 @@
    * It is a browser rendering helper: it updates DOM or SVG state from already retrieved NeuroMiner payloads and does not define new scientific results.
    */
   function renderRunState(){
+    el('pickArtifactFile').disabled = RUNTIME_JOB_ACTIVE || manualMode() === 'none' || SELECTED.size !== 1;
     const hint = el('runHint'); const run = el('runVisualization'); const gen = el('generateRuntimeScript');
     const v = validateRunState();
     const running = RUNTIME_JOB_ACTIVE;
@@ -586,9 +573,16 @@
    * Side effects: may send a request to the local MATLAB bridge and update browser-side UI state from the response.
    */
   async function refresh(){
-    const out = await matlabService({operation:'vis_runner_refresh'});
+    const options = collectOptions();
+    STATE.artifactsLoading = true; renderOptions();
+    const out = await matlabService({operation:'vis_runner_refresh',plan:{options}});
+    if(options.decompMode !== collectOptions().decompMode) return;
     if(out && out.ok && out.state){ STATE = out.state; if(!SELECTION_LOADED) SELECTED = new Set(arr(STATE.selectedAnalysisIndices).map(Number)); SELECTION_LOADED = true; ANALYSIS_SELECTOR = null; GRID_PICKER = null; renderAll(); }
-    else setMsg(serviceMessage(out, 'Refresh failed.'), serviceSeverity(out, 'danger'));
+    else {
+      STATE.artifactsLoading = false; STATE.artifactSummary = [];
+      analyses().forEach(a=>{ a.artifactSummary = {}; });
+      renderOptions(); setMsg(serviceMessage(out, 'Refresh failed.'), serviceSeverity(out, 'danger'));
+    }
   }
   /**
    * cleanDataId  Resolve the clean data id identifier used to connect UI state with NeuroMiner payload metadata.
@@ -602,7 +596,7 @@
   function visPickerFilter(analysis){
     const summary = artifactSummaryForIndex(analysis && analysis.index);
     const id = cleanDataId((summary && summary.dataId) || (analysis && analysis.id) || '');
-    const names = ['VISdataMaster','VISdatamat'];
+    const names = ['VISdataMaster','VISdatamatMaster','VISdatamat'];
     const parts = [];
     names.forEach(name => {
       if(id){ parts.push(`*${name}*ID${id}*.mat`, `*${name}*_ID${id}*.mat`, `*${name}*${id}*.mat`); }
@@ -619,8 +613,8 @@
     const files = arr(paths).filter(Boolean);
     const spec = {};
     if(!files.length) return spec;
-    const firstName = String(files[0]).split(/[\/]/).pop();
-    if(files.length === 1 && /VISdataMaster/i.test(firstName)) spec.visDataMasterFile = files[0];
+    const firstName = String(files[0]).split(/[\\/]/).pop();
+    if(files.length === 1 && /VISdata(?:mat)?Master/i.test(firstName)) spec.visDataMasterFile = files[0];
     else spec.visDataFiles = files;
     return spec;
   }
@@ -629,6 +623,22 @@
    * It belongs to the browser/MATLAB bridge path and must keep request payloads aligned with the MATLAB service contract.
    * Side effects: may send a request to the local MATLAB bridge and update browser-side UI state from the response.
    */
+  async function applyManualFiles(paths){
+    const mm = manualMode(), idx = Array.from(SELECTED)[0];
+    const files = visArtifactFileSpec(paths);
+    const grid = sameSelectedGrid();
+    if(paths.length && grid.visible){
+      const plan = collectPlan();
+      plan.options.manualFiles = files;
+      const mapped = await window.NMManualArtifactFileList.mappedGrid(matlabService,'vis_runner_map_artifacts',plan,grid);
+      if(manualMode() !== mm || SELECTED.size !== 1 || !SELECTED.has(idx)) return;
+      GRID_ACT = mapped;
+    }
+    MANUAL_FILES = files;
+    renderOptions();
+    if(!selectedCount(GRID_ACT) && paths.length && grid.visible) setMsg('No existing selected artifacts map to a CV2 partition.','warning');
+    window.NMRunnerStateManager.markChanged();
+  }
   async function pickArtifact(){
     const sel = selectedAnalyses();
     if(sel.length !== 1){ setMsg('Manual VISdata artifact override is available for one selected analysis at a time.', 'warning'); return; }
@@ -641,13 +651,8 @@
     const out = await postJson('/api/pickpath', {kind:'file', multiple:true, initial, filter, title, timeout:600});
     const picked = arr(out && (out.paths || out.files || out.path || out.file)).filter(Boolean);
     if(picked.length){
-      const current = manualVisPaths();
-      const paths = window.NMManualArtifactFileList && typeof window.NMManualArtifactFileList.uniquePaths === 'function' ?
-        window.NMManualArtifactFileList.uniquePaths(current.concat(picked)) : current.concat(picked);
-      MANUAL_FILES = visArtifactFileSpec(paths);
-      if(window.NMRunnerStateManager) window.NMRunnerStateManager.markChanged();
-      const m = el('manualArtifactMode'); if(m) m.value = 'visdatamat';
-      renderOptions();
+      if(manualMode() === 'none' || SELECTED.size !== 1 || !SELECTED.has(Number(a.index))) return;
+      await applyManualFiles(window.NMManualArtifactFileList.uniquePaths(manualVisPaths().concat(picked)));
     }
   }
   /**
@@ -697,6 +702,7 @@
   function bind(){
     const f = el('finish'); if(f) f.addEventListener('click', () => finish().catch(e => setMsg(e.message,'error')));
     ['operationMode','manualArtifactMode','cvrNorm','decompMode','overwriteExisting','operateAtCV1','saveParameters','loadParameters','writeCV2Maps','lowMemory'].forEach(id => { const x=el(id); if(x) x.addEventListener('change', renderOptions); });
+    el('decompMode').addEventListener('change',()=>refresh().catch(e=>setMsg(e.message,'error')));
     const p = el('pickArtifactFile'); if(p) p.addEventListener('click', () => pickArtifact().catch(e => setMsg(e.message,'error')));
     const run = el('runVisualization'); if(run) run.addEventListener('click', () => runVisualization().catch(e => setMsg(e.message,'error')));
     const gen = el('generateRuntimeScript'); if(gen) gen.addEventListener('click', () => generateRuntimeScript().catch(e => setMsg(e.message,'error')));
@@ -726,6 +732,7 @@
         setValue('cvrNorm',o.cvrNorm); setValue('simCorrMethod',o.simCorrMethod); setValue('simCorrThresh',o.simCorrThresh);
         setValue('corrCompCutoff',o.corrCompCutoff); setValue('selCompCutoff',o.selCompCutoff); setValue('pruneMode',o.pruneMode); setValue('pruneFraction',o.pruneFraction);
         ANALYSIS_SELECTOR=null; GRID_PICKER=null; renderAll();
+        if(collectOptions().decompMode !== !!STATE.options.decompMode) await refresh();
       },
       report:(message)=>setMsg(message,'error')
     });

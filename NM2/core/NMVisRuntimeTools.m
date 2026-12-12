@@ -17,16 +17,17 @@ classdef NMVisRuntimeTools
             % spec.selectedAnalysisIndices: limits the runtime action to selected analysis indices.
             if nargin < 2 || isempty(spec), spec = struct(); end
             deferArtifactScan = isstruct(spec) && isfield(spec,'deferArtifactScan') && logical(spec.deferArtifactScan);
-            analyses = NMVisRuntimeTools.analysisCards(NM, struct('deferArtifactScan',deferArtifactScan,'useArtifactCache',true));
             selected = NMVisRuntimeTools.normalizeIndexVector(NMVisRuntimeTools.fieldOr(spec,'selectedAnalysisIndices',[]));
-            if isempty(selected), selected = NMVisRuntimeTools.defaultSelection(analyses); end
-            grid = NMVisRuntimeTools.gridStateForSelection(NM, selected);
             options = NMVisRuntimeTools.defaultOptions();
             if isstruct(spec) && isfield(spec,'options') && isstruct(spec.options)
                 options = NMVisRuntimeTools.mergeStruct(options, spec.options);
             end
             resolverOptions = options;
             resolverOptions.useArtifactCache = true;
+            resolverOptions.deferArtifactScan = deferArtifactScan;
+            analyses = NMVisRuntimeTools.analysisCards(NM,resolverOptions);
+            if isempty(selected), selected = NMVisRuntimeTools.defaultSelection(analyses); end
+            grid = NMVisRuntimeTools.gridStateForSelection(NM, selected);
             if deferArtifactScan
                 artifactSummary = NMVisRuntimeTools.lightVisArtifactSummary(NM, selected, options);
             else
@@ -69,7 +70,6 @@ classdef NMVisRuntimeTools
             % opts.useArtifactCache: allows reuse of previously discovered runtime artifacts when the request permits it.
             if nargin < 2 || isempty(opts), opts = struct(); end
             deferArtifactScan = isstruct(opts) && isfield(opts,'deferArtifactScan') && logical(opts.deferArtifactScan);
-            useArtifactCache = isstruct(opts) && isfield(opts,'useArtifactCache') && NMVisRuntimeTools.toLogical(opts.useArtifactCache, false);
             list = NMAnalysisManagerTools.listAnalyses(NM);
             detail = NMVisRuntimeTools.emptyVisSummary();
             template = struct('index',0,'id','','description','','rootdir','','status',NaN, ...
@@ -110,12 +110,10 @@ classdef NMVisRuntimeTools
                 cards(i).requiresOverwrite = isfield(A,'visdata') && ~isempty(A.visdata);
                 cards(i).ix = ix; cards(i).jx = jx; cards(i).trainedCells = trainedCells;
                 cards(i).gridAct = trainedMask;
-                if deferArtifactScan
-                    cards(i).artifactSummary = NMVisRuntimeTools.lightVisArtifactSummary(NM, i, NMVisRuntimeTools.defaultOptions());
+                if deferArtifactScan || ~enabled
+                    cards(i).artifactSummary = NMVisRuntimeTools.lightVisArtifactSummary(NM, i, opts);
                 else
-                    cardOptions = NMVisRuntimeTools.defaultOptions();
-                    cardOptions.useArtifactCache = useArtifactCache;
-                    cards(i).artifactSummary = NMVisRuntimeTools.visArtifactSummary(NM, i, cardOptions, struct());
+                    cards(i).artifactSummary = NMVisRuntimeTools.visArtifactSummary(NM, i, opts, struct());
                 end
                 cards(i).containsImagingData = NMVisRuntimeTools.containsImaging(NM,i);
                 [cards(i).permfl,cards(i).sigfl,cards(i).permmode] = NMVisRuntimeTools.permFlags(A);
@@ -143,7 +141,7 @@ classdef NMVisRuntimeTools
                 if isstruct(NM) && isfield(NM,'analysis') && iscell(NM.analysis) && idx >= 1 && idx <= numel(NM.analysis) && isstruct(NM.analysis{idx})
                     A = NM.analysis{idx};
                     S.rootdir = NMVisRuntimeTools.visDefaultDir(A, NMVisRuntimeTools.optionDecompMode(opts));
-                    S.dataId = NMVisRuntimeTools.dataId(NM,A);
+                    S.dataId = NM.id;
                 end
                 S.coverageText = 'loading';
                 S.message = 'VISdatamat artifact availability is still being resolved.';
@@ -173,7 +171,7 @@ classdef NMVisRuntimeTools
                 S = NMVisRuntimeTools.emptyVisSummary();
                 S.analysisIndex = idx;
                 S.rootdir = NMVisRuntimeTools.visDefaultDir(A, NMVisRuntimeTools.optionDecompMode(opts));
-                S.dataId = NMVisRuntimeTools.dataId(NM,A);
+                S.dataId = NM.id;
                 [ix,jx] = NMVisRuntimeTools.analysisGridDims(NM,idx);
                 if isstruct(grid) && isfield(grid,'GridAct') && ~isempty(grid.GridAct) && isequal(size(grid.GridAct),[ix jx])
                     G = logical(grid.GridAct);
@@ -208,60 +206,45 @@ classdef NMVisRuntimeTools
                     if useCache, NMRuntimeArtifactCacheTools.cache('vis','put', cacheKey, S); end
                     summary(kk)=S; continue;
                 end
-                S.masterFile = NMVisRuntimeTools.findVisMasterFile(S.rootdir, S.dataId);
-                if ~isempty(S.masterFile)
-                    [mAvail, mExpected, mOK, mMsg, mGrid] = NMVisRuntimeTools.visMasterCoverage(S.masterFile, S.dataId, G);
-                    if mOK
-                        S.availableGrid = mGrid;
-                        S.nExpected = mExpected;
-                        S.nAvailable = mAvail;
-                        S.nFiles = 1;
-                        S.files = {S.masterFile};
-                        S.available = S.nExpected > 0 && S.nAvailable >= S.nExpected;
-                        nMissing = max(0, S.nExpected - S.nAvailable);
-                        if nMissing > 0
-                            S.coverageText = sprintf('%d/%d selected CV2 cells are listed in VISdataMaster; %d cell(s) will be computed in scratch/resume mode', ...
-                                S.nAvailable, S.nExpected, nMissing);
-                            S.message = 'VISdataMaster is partially populated. Auto/scratch-resume will reuse existing cells and compute missing selected CV2 cells when overwrite is off.';
-                        else
-                            S.coverageText = sprintf('%d/%d selected CV2 cells are listed in VISdataMaster; no missing cells', ...
-                                S.nAvailable, S.nExpected);
-                            S.message = 'VISdataMaster already covers the selected CV2 cells. Auto/scratch-resume will reuse them when overwrite is off.';
-                        end
-                        S.recommendedOperationMode = 'scratch';
-                        S.cache = NMRuntimeArtifactCacheTools.info(useCache, false, cacheKey);
-                        if useCache, NMRuntimeArtifactCacheTools.cache('vis','put', cacheKey, S); end
-                        NMVisRuntimeTools.profileLog(doProfile, ...
-                            '[nm-prof]     VIS artifact inspect analysis=%d: %.3fs (master=1, cache=%d)\n', ...
-                            double(idx), toc(tInspect), double(useCache));
-                        summary(kk)=S; continue;
-                    elseif ~isempty(mMsg)
-                        S.message = mMsg;
-                    end
+                if ~NMVisRuntimeTools.singleArtifactStream(A)
+                    S.coverageText = 'Multi-stream VIS: use scratch/resume.';
+                    S.message = 'A single precomputed VIS grid cannot identify multiple modality/target streams.';
+                    summary(kk)=S; continue;
                 end
-                files = NMVisRuntimeTools.findVisFiles(S.rootdir, S.dataId);
-                S.files = files;
-                S.nFiles = numel(files);
-                S.nAvailable = NMVisRuntimeTools.estimateCVCellCoverage(files, G);
+                [mapped,report] = NMRunTools.resolveVISDataMat(NM,idx,struct( ...
+                    'gridAction',true(size(G)),'requireComplete',false,'decompMode',NMVisRuntimeTools.optionDecompMode(opts)));
+                S.masterFile = report.masterFile;
+                S.availableGrid = report.availableGrid;
+                S.files = mapped(S.availableGrid);
+                S.nFiles = numel(S.files);
+                S.nAvailable = nnz(S.availableGrid & G);
                 S.available = S.nExpected > 0 && S.nAvailable >= S.nExpected;
-                nMissing = max(0, S.nExpected - S.nAvailable);
-                if nMissing > 0
-                    S.coverageText = sprintf('%d/%d selected CV2 cells already have VISdatamat files; %d cell(s) will be computed in scratch/resume mode; %d file(s) found', ...
-                        S.nAvailable, S.nExpected, nMissing, S.nFiles);
-                    S.message = 'VISdatamat artifacts are partially available. Auto/scratch-resume will reuse existing files and compute missing selected CV2 cells when overwrite is off.';
-                else
-                    S.coverageText = sprintf('%d/%d selected CV2 cells already have VISdatamat files; no missing cells; %d file(s) found', ...
-                        S.nAvailable, S.nExpected, S.nFiles);
-                    S.message = 'VISdatamat artifacts already cover the selected CV2 cells. Auto/scratch-resume will reuse them when overwrite is off.';
-                end
+                S.coverageText = sprintf('%d/%d selected CV2 cells have coordinate-mapped VISdatamats; %d file(s) found', ...
+                    S.nAvailable,S.nExpected,S.nFiles);
+                S.message = 'Precomputed coverage uses stored CV2 coordinates. Scratch/resume checks its generated artifact paths.';
                 S.recommendedOperationMode = 'scratch';
                 S.cache = NMRuntimeArtifactCacheTools.info(useCache, false, cacheKey);
                 if useCache, NMRuntimeArtifactCacheTools.cache('vis','put', cacheKey, S); end
                 NMVisRuntimeTools.profileLog(doProfile, ...
-                    '[nm-prof]     VIS artifact inspect analysis=%d: %.3fs (master=0, files=%d, cache=%d)\n', ...
+                    '[nm-prof]     VIS artifact inspect analysis=%d: %.3fs (files=%d, cache=%d)\n', ...
                     double(idx), toc(tInspect), double(S.nFiles), double(useCache));
                 summary(kk)=S;
             end
+        end
+
+        function [masterFile,files] = discoverVISArtifacts(NM,idx,opts)
+            rootdir = NMVisRuntimeTools.visDefaultDir(NM.analysis{idx},NMVisRuntimeTools.optionDecompMode(opts));
+            masterFile = ''; files = {};
+            if isempty(rootdir), return; end
+            masterFile = NMVisRuntimeTools.findVisMasterFile(rootdir,NM.id);
+            if isempty(masterFile), files = NMVisRuntimeTools.findVisFiles(rootdir,NM.id); end
+        end
+
+        function tf = singleArtifactStream(A)
+            F = A.params.TrainParam.FUSION;
+            nModalities = 1;
+            if F.flag==3, nModalities = numel(F.M); end
+            tf = nModalities * size(A.params.label.label,2) == 1;
         end
 
         function [ok, msg] = validateExecutable(~, selected, opts, grid, allowExecution)
@@ -367,93 +350,22 @@ classdef NMVisRuntimeTools
             if logical(compwise), visdir=[visdir 'c']; end
             p=fullfile(char(string(root)),visdir);
         end
-        function id = dataId(NM,A)
-            id=''; if isstruct(A) && isfield(A,'id') && ~isempty(A.id), id=char(string(A.id)); end
-            if isempty(id) && isstruct(NM) && isfield(NM,'id') && ~isempty(NM.id), id=char(string(NM.id)); end
-            id = regexprep(id,'^ID','');
-        end
         function path = findVisMasterFile(rootdir,dataId)
-            path=''; if isempty(rootdir) || exist(rootdir,'dir')~=7, return; end
-            patterns = {sprintf('*VISdataMaster*ID%s*.mat',dataId), sprintf('*VISdataMaster*%s*.mat',dataId), '*VISdataMaster*.mat'};
-            for p=1:numel(patterns)
-                D=dir(fullfile(rootdir,patterns{p}));
-                D=D(~[D.isdir]);
-                if ~isempty(D), path=fullfile(D(1).folder,D(1).name); return; end
+            path = '';
+            D = [dir(fullfile(rootdir,sprintf('*VISdataMaster_ID%s.mat',dataId))); ...
+                 dir(fullfile(rootdir,sprintf('*VISdatamatMaster_ID%s.mat',dataId)))];
+            D = D(~[D.isdir]);
+            if numel(D)>1
+                error('NMVisRuntimeTools:ambiguousVISMaster','Multiple VIS masters found in %s. Select one explicitly.',rootdir);
             end
-        end
-
-        function [nAvail,nExpected,ok,msg,availableGrid] = visMasterCoverage(path,dataId,G)
-            nAvail=0; nExpected=max(0,nnz(G)); ok=false; msg=''; availableGrid=[];
-            if isempty(path) || exist(path,'file')~=2, msg='VISdataMaster file is not readable.'; return; end
-            try
-                S=load(path,'featmat','datid');
-            catch ME
-                msg=sprintf('Could not read VISdataMaster: %s (%s)', ME.message, ME.identifier); return;
-            end
-            if isfield(S,'datid') && ~isempty(S.datid) && ~strcmp(char(string(S.datid)),char(string(dataId)))
-                msg='VISdataMaster data ID does not match current NM.id.'; return;
-            end
-            if ~isfield(S,'featmat') || isempty(S.featmat)
-                msg='VISdataMaster contains no featmat field.'; return;
-            end
-            ok=true;
-            try
-                if iscell(S.featmat) && isequal(size(S.featmat),size(G))
-                    availableGrid=~cellfun(@isempty,S.featmat);
-                    nAvail=nnz(availableGrid & logical(G));
-                elseif iscell(S.featmat) && numel(S.featmat)==numel(G)
-                    availableGrid=reshape(~cellfun(@isempty,S.featmat),size(G));
-                    nAvail=nnz(availableGrid & logical(G));
-                else
-                    nAvail=double(~isempty(S.featmat));
-                    nExpected=max(1,nExpected);
-                end
-            catch
-                [nAvail,~]=NMVisRuntimeTools.cellCoverage(S.featmat);
-                nAvail=min(nAvail,nExpected);
-            end
-        end
-
-        function [nAvail,nTotal] = cellCoverage(x)
-            if iscell(x)
-                nAvail=0; nTotal=numel(x);
-                for cc=1:numel(x)
-                    if iscell(x{cc})
-                        [a,t]=NMVisRuntimeTools.cellCoverage(x{cc});
-                        nAvail=nAvail+a;
-                        if t>0, nTotal=nTotal+t-1; end
-                    elseif ~isempty(x{cc})
-                        nAvail=nAvail+1;
-                    end
-                end
-            else
-                nTotal=1;
-                nAvail=double(~isempty(x));
-            end
+            if ~isempty(D), path = fullfile(D.folder,D.name); end
         end
 
         function files = findVisFiles(rootdir,dataId)
-            files={}; if isempty(rootdir) || exist(rootdir,'dir')~=7, return; end
-            doProfile = NMVisRuntimeTools.profileEnabled();
-            tScan = tic;
-            patterns = {sprintf('*VISdatamat*ID%s*.mat',dataId), sprintf('*VISdatamat*%s*.mat',dataId), '*VISdatamat*.mat'};
-            seen = containers.Map('KeyType','char','ValueType','logical');
-            for p=1:numel(patterns)
-                D=dir(fullfile(rootdir,'**',patterns{p}));
-                for i=1:numel(D)
-                    f=fullfile(D(i).folder,D(i).name);
-                    if ~isKey(seen,f), seen(f)=true; files{end+1}=f; end %#ok<AGROW>
-                end
-            end
-            NMVisRuntimeTools.profileLog(doProfile, ...
-                '[nm-prof]       VIS recursive CV2-file scan: %.3fs (files=%d)\n', toc(tScan), double(numel(files)));
-        end
-        function n = estimateCVCellCoverage(files,G)
-            if isempty(G), n=0; return; end
-            if isempty(files), n=0; return; end
-            % VISdatamat files are not guaranteed to expose a uniform index variable.
-            % Use a conservative lower bound from filename/master counts.
-            n = min(nnz(G), numel(files));
+            D = dir(fullfile(rootdir,'**',sprintf('*VISdatamat*_ID%s.mat',dataId)));
+            D = D(~[D.isdir] & ~contains({D.name},'VISdatamatMaster'));
+            files = {};
+            if ~isempty(D), files = fullfile({D.folder},{D.name}); end
         end
         function tf = containsImaging(NM,idx)
             if exist('nk_CheckContainsImagingData','file')~=2
@@ -516,7 +428,7 @@ classdef NMVisRuntimeTools
 
         function key = visArtifactCacheKey(idx, S, G, decompMode)
             key = strjoin({ ...
-                'NMVisArtifact:v1', ...
+                'NMVisArtifact:v2', ...
                 sprintf('analysis=%d', double(idx)), ...
                 ['root=' NMVisRuntimeTools.safeKeyText(S.rootdir)], ...
                 ['dataId=' NMVisRuntimeTools.safeKeyText(S.dataId)], ...

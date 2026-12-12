@@ -19,7 +19,7 @@ else
     t=r.*sqrt((N-2)./(1-r.^2));
 end
 % Calculate the p-values
-p=2*(1-tcdf(abs(t),N-2));
+p=2*(1-nm_tcdf(abs(t),N-2));
 
 function r=crank(x)
 

@@ -68,10 +68,10 @@ switch metric
         maskA = abs(A) > eps; maskB = abs(B) > eps;
         overlap = maskA' * maskB;
         dice = overlap ./ (sum(maskA)' + sum(maskB) - overlap + eps);
-        S_pearson = corr(A,B,'type','Pearson','rows','pairwise');
+        S_pearson = nm_corr(A,B,'pearson','pairwise');
         S = S_pearson .* sqrt(dice);
     case 'spearman'
-        S = corr(A, B, 'Type','Spearman', 'Rows','complete');
+        S = nm_corr(A,B,'spearman','complete');
     case 'cosine'
         A0 = A; B0 = B; A0(~isfinite(A0)) = 0; B0(~isfinite(B0)) = 0;
         S = (A0' * B0) ./ (sqrt(sum(A0.^2))' * sqrt(sum(B0.^2)));

@@ -88,3 +88,5 @@
   color: #64748b;
   font-size: 11px;
 }
+
+#pickArtifactFile:disabled { opacity:.45; cursor:not-allowed; box-shadow:none; }

@@ -22,7 +22,7 @@ Xz = Xz - mean(Xz, 'omitnan');
 Xz = Xz ./ std(Xz, 0, 'omitnan');
 
 % |corr| with pairwise rows (safe with NaNs)
-C = abs(corr(Xz, 'rows', 'pairwise'));   % p x p
+C = abs(nm_corr(Xz,Xz,'pearson','pairwise'));   % p x p
 
 % Keep top-k neighbors for each column; zero out self-similarity
 S = spalloc(p, p, p*(k+1));

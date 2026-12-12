@@ -51,9 +51,7 @@ function [ critval, chisquare, pval, pwr ]= mcnemar(varargin)
 %Input error handling
 args=cell(varargin);
 nu=numel(args);
-if isempty(nu)
-    error('Warning: Matrix of data is missed...')
-elseif nu>2
+if nu>2
     error('Warning: Max two input data are required')
 end
 default.values = {[],0.05};
@@ -94,8 +92,8 @@ num=abs(realsqrt(N*p*(pp-1)^2)-realsqrt(Za^2*(pp+1)));
 denom=realsqrt(pp+1-p*(pp-1)^2);
 Zb=num/denom;
 pwr=(1-0.5*erfc(-Zb/realsqrt(2)))*2;
-pval = 1-chi2cdf(chisquare,1);
-critval = chi2inv(1-alpha,1);
+pval = 1-cast(nm_gamcdf(chisquare,0.5,2),'like',chisquare);
+critval = 2*gammaincinv(1-alpha,0.5);
 %display results
 %disp(['Critical value at ' num2str((1-alpha)*100) '% significance level = ' num2str(chi2inv(1-alpha,1))])
 %fprintf('McNemar chi-square (with Yates''es correction) = %0.6f    p = %0.6f\n',chisquare,pval)

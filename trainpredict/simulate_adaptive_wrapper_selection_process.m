@@ -47,7 +47,7 @@ p  = size(X,2);
 Xz = zscore(X,0,1);
 
 % Similarity matrix S = |corr| among features
-S  = abs(corr(Xz,'rows','pairwise'));  % p x p
+S  = abs(nm_corr(Xz,Xz,'pearson','pairwise'));  % p x p
 S(1:p+1:end) = 0;                      % zero self-similarity
 S = min(1, max(0, S));                 % clip to [0,1] for safety
 
@@ -57,7 +57,7 @@ beta_true  = zeros(p,1); beta_true(true_feats) = 0.8;
 y          = Xz * beta_true + 0.4*randn(n,1);
 
 % A cheap “validation score” proxy per candidate: corr^2 with y
-base_val = (corr(Xz, y, 'rows','pairwise')).^2;   % p x 1 in [0..1]
+base_val = (nm_corr(Xz,y,'pearson','pairwise')).^2;   % p x 1 in [0..1]
 
 %% ---------- Adaptive parameters (forward flavor) ----------
 gamma   = 0.98;      % decay

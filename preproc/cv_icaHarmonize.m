@@ -20,7 +20,7 @@ if mode == 1
     correlation = zeros(size(G,2), size(icasig, 1));
     pvals = zeros(size(G,2), size(icasig, 1));
     for i = 1:size(icasig, 1)
-        [correlation(:,i), pvals(:,i)] = corr(icasig(i, :).', G);
+        [correlation(:,i), pvals(:,i)] = nm_corr(icasig(i, :).',G,'pearson','all');
     end
 
     % Identify the independent components significantly associated with the covariate

@@ -60,8 +60,9 @@ classdef NMRFETools
                 end
                 state = NMConfigureAPITools.normalizeChoices(state, NMRFETools.apiChoices(), 'NMRFETools:invalidChoice');
                 state = NMRFETools.refreshPreML(NM, state, varind, fusionFlag);
+                materialState = state;
                 state = NMRFETools.normalizeState(NM, state, varind, fusionFlag);
-                NM = NMRFETools.applyToNM(NM, state, varind, fusionFlag);
+                NM = NMRFETools.applyToNM(NM, materialState, varind, fusionFlag);
                 if isempty(report.message), report.message = 'NMRFETools configuration applied.'; end
             catch ME
                 report = NMConfigureAPITools.appendException(report, ME);
@@ -262,14 +263,7 @@ classdef NMRFETools
             [RFE, present] = NMRFETools.extractRFE(NM, varind, fusionFlag);
             RFE = NMRFETools.completeDefaults(RFE, NM);
             RFE = NMRFETools.enforceEnsembleActivation(RFE);
-            state = RFE;
-            state.rfePresent = present;
-            state.rfeDirty = false;
-            state.rfeModeFlag = NMAlternativeLabelTools.effectiveMode(NM);
-            state.rfeCanWrapperOpt = NMRFETools.canWrapperOpt(NM, RFE, varind, fusionFlag);
-            state.rfeCanRetrainImmediate = NMRFETools.canRetrainImmediate(NM, RFE, varind, fusionFlag);
-            [state.rfeIsMulticlass, ~, ~] = NMAlternativeLabelTools.effectiveClassInfo(NM);
-            state.rfeScopeLabel = NMRFETools.scopeLabel(varind, fusionFlag);
+            state = NMRFETools.editorState(NM, RFE, varind, fusionFlag, present, false);
         end
 
 
@@ -320,14 +314,7 @@ classdef NMRFETools
             present = isfield(state,'rfePresent') && logical(state.rfePresent);
             dirty = isfield(state,'rfeDirty') && logical(state.rfeDirty);
             RFE = NMRFETools.rfeFromState(NM, state, varind, fusionFlag);
-            state = RFE;
-            state.rfePresent = present;
-            state.rfeDirty = dirty;
-            state.rfeModeFlag = NMAlternativeLabelTools.effectiveMode(NM);
-            state.rfeCanWrapperOpt = NMRFETools.canWrapperOpt(NM, RFE, varind, fusionFlag);
-            state.rfeCanRetrainImmediate = NMRFETools.canRetrainImmediate(NM, RFE, varind, fusionFlag);
-            [state.rfeIsMulticlass, ~, ~] = NMAlternativeLabelTools.effectiveClassInfo(NM);
-            state.rfeScopeLabel = NMRFETools.scopeLabel(varind, fusionFlag);
+            state = NMRFETools.editorState(NM, RFE, varind, fusionFlag, present, dirty);
         end
 
         function RFE = rfeFromState(NM, state, varind, fusionFlag)
@@ -335,26 +322,18 @@ classdef NMRFETools
             %
             % Builds the backend RFE/filter/wrapper configuration for either global or STRAT-scoped storage. Browser-only dirty and label fields are omitted before applyToNM writes the branch.
             if nargin < 2 || isempty(state) || ~isstruct(state), state = struct(); end
-            RFE = rmfield_safe(state, {'rfePresent','rfeDirty','rfeModeFlag','rfeCanWrapperOpt', ...
-                'rfeCanRetrainImmediate','rfeIsMulticlass','rfeScopeLabel','rfePFEEligibility'});
+            RFE = rmfield(state, intersect(fieldnames(state), {'rfePresent','rfeDirty','rfeModeFlag','rfeCanWrapperOpt', ...
+                'rfeCanRetrainImmediate','rfeIsMulticlass','rfeScopeLabel','rfePFEEligibility'}));
             RFE = NMRFETools.completeDefaults(RFE, NM);
             RFE.Filter.flag = double(logical(round(double(RFE.Filter.flag))));
             RFE.Wrapper.flag = double(logical(round(double(RFE.Wrapper.flag))));
             RFE.Filter.SubSpaceFlag = double(logical(round(double(RFE.Filter.SubSpaceFlag))));
             RFE.Wrapper.SubSpaceFlag = double(logical(round(double(RFE.Wrapper.SubSpaceFlag))));
-            if ~(RFE.Filter.flag && RFE.Filter.SubSpaceFlag)
-                RFE.Wrapper.SubSpaceFlag = 0;
-            end
-            RFE.Filter = NMRFETools.sanitizeBranchEnsemble(RFE.Filter, NMAlternativeLabelTools.effectiveMode(NM));
-            RFE.Wrapper = NMRFETools.sanitizeBranchEnsemble(RFE.Wrapper, NMAlternativeLabelTools.effectiveMode(NM));
             RFE = NMRFETools.enforceEnsembleActivation(RFE);
             if ~NMRFETools.canRetrainImmediate(NM, RFE, varind, fusionFlag)
                 RFE.RetrainImmediate = 0;
             end
             RFE.CV2Class.type = 2;
-            if ~isfield(RFE.CV2Class,'EnsembleStrategy') || ~isstruct(RFE.CV2Class.EnsembleStrategy)
-                RFE.CV2Class.EnsembleStrategy = NMRFETools.defaultEnsemble(NM);
-            end
             RFE.CV2Class.EnsembleStrategy.type = 0;
             if strcmpi(NMAlternativeLabelTools.effectiveMode(NM),'regression')
                 RFE.CV2Class.EnsembleStrategy.Metric = 2;
@@ -376,8 +355,18 @@ classdef NMRFETools
             if ~(present || dirty), return; end
             if ~isfield(NM,'TrainParam') || ~isstruct(NM.TrainParam), NM.TrainParam = struct(); end
             RFE = NMRFETools.rfeFromState(NM, state, varind, fusionFlag);
-            if any(strcmp(fieldnames(RFE),'PreML'))
-                RFE = rmfield(RFE,'PreML');
+            RFE = rmfield(RFE, intersect(fieldnames(RFE), {'PreML'}));
+            % Executable ensemble comparators remain in the persisted MATLAB configuration.
+            prior = NMRFETools.extractRFE(NM, varind, fusionFlag);
+            for branch = intersect(fieldnames(prior), {'Filter','Wrapper','CV2Class'})'
+                B = prior.(branch{1});
+                if isempty(B) || ~ismember('EnsembleStrategy',fieldnames(B)), continue; end
+                E = B.EnsembleStrategy;
+                if isempty(E), continue; end
+                names = intersect(fieldnames(E), {'OptInlineFunc1','OptInlineFunc2'});
+                for name = setdiff(names, fieldnames(RFE.(branch{1}).EnsembleStrategy))'
+                    RFE.(branch{1}).EnsembleStrategy.(name{1}) = E.(name{1});
+                end
             end
             if fusionFlag == 3
                 if ~isfield(NM.TrainParam,'STRAT') || ~iscell(NM.TrainParam.STRAT)
@@ -432,6 +421,22 @@ classdef NMRFETools
     end
 
     methods (Static, Access = private)
+        function state = editorState(NM, RFE, varind, fusionFlag, present, dirty)
+            state = RFE;
+            for branch = {'Filter','Wrapper','CV2Class'}
+                E = RFE.(branch{1}).EnsembleStrategy;
+                state.(branch{1}).EnsembleStrategy = rmfield(E, intersect(fieldnames(E), ...
+                    {'OptInlineFunc1','OptInlineFunc2'}));
+            end
+            state.rfePresent = present;
+            state.rfeDirty = dirty;
+            state.rfeModeFlag = NMAlternativeLabelTools.effectiveMode(NM);
+            state.rfeCanWrapperOpt = NMRFETools.canWrapperOpt(NM, RFE, varind, fusionFlag);
+            state.rfeCanRetrainImmediate = NMRFETools.canRetrainImmediate(NM, RFE, varind, fusionFlag);
+            [state.rfeIsMulticlass, ~, ~] = NMAlternativeLabelTools.effectiveClassInfo(NM);
+            state.rfeScopeLabel = NMRFETools.scopeLabel(varind, fusionFlag);
+        end
+
         function result = scientificBranch(settings, method)
             result = struct('flag',true,'type',method);
             names = setdiff(fieldnames(settings),{'flag','type'},'stable');
@@ -649,7 +654,10 @@ classdef NMRFETools
             % user can reactivate the branch without losing prior choices. Wrapper subspace ensembles are
             % valid only while the filter subspace branch is active.
             if ~logical(RFE.Filter.flag), RFE.Filter.PFE.flag = 0; end
-            if ~logical(RFE.Wrapper.flag), RFE.Wrapper.PFE.flag = 0; end
+            if ~logical(RFE.Wrapper.flag)
+                RFE.Wrapper.PFE.flag = 0;
+                RFE.Wrapper.optflag = 2;
+            end
             filterActive = logical(RFE.Filter.flag) && logical(RFE.Filter.SubSpaceFlag);
             if ~filterActive
                 RFE.Filter.EnsembleStrategy.type = 0;
@@ -882,10 +890,4 @@ end
 
 function records = localRFEChoiceRecords(C)
 records = struct('symbol',C.symbol,'code',num2cell(C.code),'description',C.description);
-end
-
-function S = rmfield_safe(S, fields)
-for i = 1:numel(fields)
-    if isfield(S, fields{i}), S = rmfield(S, fields{i}); end
-end
 end

@@ -17,9 +17,9 @@ function [sY, IN] = nk_PerfImputeLabelObj(Y, IN)
 % [ dist, dist2, seuclidean, cosine ] NN-based replacement of NaN using
 %                     the median of the IN.K most similar instances with
 %                     finite values for the given NaN value. Similarity
-%                     is determined from IN.X using IN.method. 'seuclidean' 
-%                     and 'cosine' require pdist2 which is available through 
-%                     the MATLAB statistics toolbox  
+%                     is determined from IN.X using IN.method. 
+%                     Distances are computed by nm_distance 
+%                     using base MATLAB.  
 % sY                : The imputed label vector
 % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % (c) Nikolaos Koutsouleris, 10/2015
@@ -54,9 +54,9 @@ for i=1:numel(fnan)
     % Compute distance metric
     switch IN.method
         case 'seuclidean'
-            D = pdist2(S, Ti, 'seuclidean', C')';
+            D = nm_distance(S, Ti, 'seuclidean', C')';
         otherwise
-            D = pdist2(S, Ti, IN.method)';
+            D = nm_distance(S, Ti, IN.method,[])';
     end
     % Sort training cases according to their proximity to the
     % test case whose value will be imputed.

@@ -28,7 +28,7 @@ function K = trigKernel(X, Y, gamma, omega)
     %   cross-validation or a grid search to find optimal values for specific datasets.
     
     % Compute the squared Euclidean distance matrix
-    sqDist = pdist2(X, Y, 'euclidean').^2;
+    sqDist = nm_distance(X, Y, 'euclidean',[]).^2;
 
     % Apply the trigonometric kernel formula
     K = cos(omega * sqrt(sqDist)) .* exp(-gamma * sqDist);

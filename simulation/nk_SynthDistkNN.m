@@ -80,7 +80,7 @@ for i = 1:numSyntheticObservations
             distances = 1 - sum((std_realData .* repmat(std_realObservation, size(realData, 1), 1)), 2) ./ (sqrt(sum(std_realData.^2, 2)) .* sqrt(sum(std_realObservation.^2)));
         case 'Mahalanobis'
             %distances = sqrt(mahal(std_realData, std_realObservation, covarianceMatrix));
-            distances = sqrt(pdist2(std_realData, std_realObservation, 'mahalanobis', covHat));
+            distances = sqrt(nm_distance(std_realData, std_realObservation, 'mahalanobis', covHat));
         case 'Wasserstein'
             distances = wasserstein(realData, std_realObservation);
     end

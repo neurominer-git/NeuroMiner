@@ -375,7 +375,7 @@ function C = compute_weightvecsim(D1,D2)
 a = size(D1); a(1)=[];
 C = zeros(a(1),a(2));
 for i=1:prod(a)
-    C(i) = pdist([D1(:,i)';D2(:,i)'],'cosine');
+    C(i) = nm_distance(D1(:,i)',D2(:,i)','cosine',[]);
 end
 
 end

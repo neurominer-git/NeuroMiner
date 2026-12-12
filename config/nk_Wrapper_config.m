@@ -37,7 +37,6 @@ if ~isempty(act) || ~defaultsfl
     if ~isfield(param.Wrapper,'EnsembleStrategy')
         param.Wrapper = nk_EnsembleStrategy_config(Wrapper, SVM, MODEFL, 1);
     end
-    %if isfield(Wrapper,'optflag'), optflag = Wrapper.optflag; else, optflag = 1; end 
             
     nk_PrintLogo
     mestr = 'Wrapper-based model selection setup'; navistr = [parentstr ' >>> ' mestr]; fprintf('\nYou are here: %s >>>',parentstr);

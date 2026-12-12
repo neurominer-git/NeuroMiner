@@ -20,9 +20,9 @@ function [sY, IN] = nk_PerfImputeObj(Y, IN)
 %                                   the median of the IN.K most similar in-
 %                                   stances with finite values for the given
 %                                   NaN value. Similarity is determined
-%                                   from IN.X using IN.method. Requires
-%                                   pdist2 which is available through
-%                                   the MATLAB statistics toolbox
+%                                   from IN.X using IN.method. Uses
+%                                   nm_distance, which computes distances
+%                                   using base MATLAB.
 % sY                :               The imputed data matrix
 % Changes:
 % 25/03/2022        : Improved the selection of training subjects for
@@ -162,21 +162,21 @@ switch IN.method
                 switch IN.method
                     case 'seuclidean'
                         S = nm_nanstd(Xj); S(S==0) = min(S(S~=0));
-                        D = pdist2(Xj, tY(i,indi_Yi), 'seuclidean',S)';
+                        D = nm_distance(Xj, tY(i,indi_Yi), 'seuclidean',S)';
                     case 'mahalanobis'
-                        D = pdist2(Xj, tY(i,indi_Yi), 'mahalanobis')';
+                        D = nm_distance(Xj, tY(i,indi_Yi), 'mahalanobis',[])';
                     case 'hybrid'
                         % Identify nominal features using predefined
                         % variable. Compute distances in nominal features
                         indNomi = indNom(ind_c(idx_c));
                         indZ1 = indi_Yi & indNomi;
                         indZ2 = indi_Yi & ~indNomi;
-                        D1 =  pdist2(tX(indnan_Xi, indZ1), tY(i,indZ1),IN.hybrid.method1);
+                        D1 =  nm_distance(tX(indnan_Xi, indZ1), tY(i,indZ1),IN.hybrid.method1,[]);
                         % Compute distances in ordinal / continuous features;
-                        D2 =  pdist2(tX(indnan_Xi, indZ2), tY(i,indZ2),IN.hybrid.method2);
+                        D2 =  nm_distance(tX(indnan_Xi, indZ2), tY(i,indZ2),IN.hybrid.method2,[]);
                         D = mean([nk_PerfScaleObj(D1) nk_PerfScaleObj(D2)],2);
                     otherwise
-                        D = pdist2(Xj, tY(i,indi_Yi),IN.method)';
+                        D = nm_distance(Xj, tY(i,indi_Yi),IN.method,[])';
                 end
                 % Sort training cases according to their proximity to the
                 % test case whose value will be imputed.

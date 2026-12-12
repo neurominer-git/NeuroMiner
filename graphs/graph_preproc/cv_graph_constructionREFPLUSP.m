@@ -57,10 +57,10 @@ end
 % end
 switch similarityMeasure
     case 'Pearson correlation'
-        RCM = corr(RG, 'Type', 'Pearson');
+        RCM = nm_corr(RG,RG,'pearson','all');
         for i = 1:size(A,1)
             CURSAMPLE = [RG;A(i,:)];
-            CURCM = corr(CURSAMPLE, 'Type', 'Pearson');
+            CURCM = nm_corr(CURSAMPLE,CURSAMPLE,'pearson','all');
             DIFCM = RCM - CURCM;
             UPPTRI = triu(DIFCM,1);
             tri  = triu(true(size(DIFCM)),1);
@@ -71,10 +71,10 @@ switch similarityMeasure
             end
         end
     case 'Spearman`s rho'
-        RCM = corr(RG, 'Type', 'Spearman');
+        RCM = nm_corr(RG,RG,'spearman','all');
         for i = 1:size(A,1)
             CURSAMPLE = [RG;A(i,:)];
-            CURCM = corr(CURSAMPLE, 'Type', 'Spearman');
+            CURCM = nm_corr(CURSAMPLE,CURSAMPLE,'spearman','all');
             DIFCM = RCM - CURCM;
             UPPTRI = triu(DIFCM,1);
             tri  = triu(true(size(DIFCM)),1);

@@ -1,4 +1,4 @@
-	function pdf = normpdf (x, m, s)
+	function pdf = nm_normpdf (x, m, s)
 	% NORMPDF  PDF of the normal distribution
 	%  PDF = normpdf(X, M, S) computes the probability density
 	%  function (PDF) at X of the normal distribution with mean M

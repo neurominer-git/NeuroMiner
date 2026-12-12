@@ -130,21 +130,24 @@
     }
     const paths=artifactPaths();
     const opts={paths,title:'OOCVdatamat master / CV2 files',emptyText:'No manual artifacts selected.',
-      onChange:files=>{MANUAL_FILES=fileSpec(files);renderArtifactSummary();refresh().catch(e=>setMsg(e.message,'danger'));window.NMRunnerStateManager.markChanged();}};
+      onChange:files=>applyManualFiles(files).catch(e=>{renderArtifactSummary();setMsg(e.message,'danger');})};
     if(!MANUAL_FILE_LIST){list.innerHTML='';MANUAL_FILE_LIST=window.NMManualArtifactFileList.create(list,opts);}
     else MANUAL_FILE_LIST.update(paths,opts);
   }
+  async function applyManualFiles(paths){
+    await refresh(false,paths);
+    window.NMRunnerStateManager.markChanged();
+  }
   async function pickArtifact(){
-    const a=analysisByIndex(SELECTED_ANALYSIS),s=STATE.artifactSummary;
+    const a=analysisByIndex(SELECTED_ANALYSIS),s=STATE.artifactSummary,oocvIndex=SELECTED_OOCV;
     if(!a)return;
     const id=s && s.dataId ? s.dataId : '';
     const out=await postJson('/api/pickpath',{kind:'file',multiple:true,initial:s && s.directory ? s.directory : a.rootdir,
       filter:`*OOCVdatamat*_ID${id}.mat;*OOCVdatamat*.mat`,title:'Select OOCVdatamat master or CV2 files',timeout:600});
     const picked=arr(out && (out.paths || out.files || out.path || out.file)).filter(Boolean);
     if(!picked.length)return;
-    MANUAL_FILES=fileSpec(window.NMManualArtifactFileList.uniquePaths(artifactPaths().concat(picked)));
-    el('manualArtifactMode').value='oocvdatamat';
-    window.NMRunnerStateManager.markChanged();await refresh();
+    if(manualMode()==='none'||Number(a.index)!==Number(SELECTED_ANALYSIS)||oocvIndex!==SELECTED_OOCV)return;
+    await applyManualFiles(window.NMManualArtifactFileList.uniquePaths(artifactPaths().concat(picked)));
   }
 
   function selectedReadiness(){ return readinessFor(SELECTED_ANALYSIS,SELECTED_OOCV); }
@@ -395,7 +398,8 @@
     const v=validateRunState(), running=RUNTIME_JOB_ACTIVE, editing=!!ACTIVE_APPLICATION_PREPROC;
     const run=el('runOOCV'), gen=el('generateRuntimeScript'), hint=el('runHint'), finish=el('finish');
     const selectionReady=hasSelectedAdmissibleOOCV();
-    ['operationMode','manualArtifactMode','pickArtifactFile','overwriteExisting','saveParams','saveCV1','permutationTest','nPerms'].forEach(id=>{const x=el(id);if(x)x.disabled=running||!selectionReady;});
+    ['operationMode','manualArtifactMode','overwriteExisting','saveParams','saveCV1','permutationTest','nPerms'].forEach(id=>{const x=el(id);if(x)x.disabled=running||!selectionReady;});
+    el('pickArtifactFile').disabled=running||!selectionReady||manualMode()==='none';
     const edit=el('editGrid'); if(edit) edit.disabled=running||!selectionReady;
     const select=el('selectOOCVDataset'); if(select) select.disabled=running||selectableContainers(SELECTED_ANALYSIS).length<1;
     if(run) run.disabled=!v.ok||running||editing;
@@ -555,14 +559,22 @@
     else setMsg(serviceMessage(out,'Generating the OOCV runtime script failed.'),serviceSeverity(out,'danger'));
   }
 
-  async function refresh(light=false){
+  async function refresh(light=false,paths=null){
     const keepA=SELECTED_ANALYSIS,keepO=SELECTED_OOCV;
-    const out=await matlabService({operation:light?'oocv_runner_refresh_light':'oocv_runner_refresh',plan:collectPlan()});
+    const plan=collectPlan();
+    if(paths)plan.options.manualFiles=fileSpec(paths);
+    const out=await matlabService({operation:light?'oocv_runner_refresh_light':'oocv_runner_refresh',plan});
     if(out&&out.ok&&out.state){
+      if(paths && (keepA!==SELECTED_ANALYSIS || keepO!==SELECTED_OOCV || manualMode()!==plan.options.manualArtifactMode || mode()!==plan.options.operationMode))return;
       STATE=out.state;
       SELECTED_ANALYSIS=analysisByIndex(keepA)?keepA:finiteIndex(STATE.selectedAnalysisIndex);
       SELECTED_OOCV=keepO;
       reconcileOOCVSelection(false);
+      if(paths) MANUAL_FILES=plan.options.manualFiles;
+      if(paths && paths.length && mode()==='precomputed' && manualMode()==='oocvdatamat' && keepA===SELECTED_ANALYSIS && keepO===SELECTED_OOCV){
+        const a=analysisByIndex(SELECTED_ANALYSIS);
+        GRID_ACT=window.NMRuntimeGridPicker.normalizeGrid(a.ix,a.jx,artifactGrid());
+      }
       ANALYSIS_SELECTOR=null;GRID_PICKER=null;renderAll();
       if(!light && SELECTED_OOCV && Number(keepO)!==Number(SELECTED_OOCV)) await refresh();
     }else throw new Error(serviceMessage(out,'OOCV runner refresh failed.'));
@@ -606,7 +618,7 @@
       });
     });
     ['operationMode','manualArtifactMode'].forEach(id=>el(id).addEventListener('change',()=>{
-      renderSelectionDependent();refresh().catch(e=>setMsg(e.message,'danger'));window.NMRunnerStateManager.markChanged();
+      renderSelectionDependent();refresh(false,mode()==='precomputed' && manualMode()==='oocvdatamat' && artifactPaths().length ? artifactPaths() : null).then(()=>window.NMRunnerStateManager.markChanged()).catch(e=>setMsg(e.message,'danger'));
     }));
     el('pickArtifactFile').addEventListener('click',()=>pickArtifact().catch(e=>setMsg(e.message,'danger')));
     const run=el('runOOCV');if(run)run.addEventListener('click',()=>runOOCV().catch(e=>setMsg(e.message,'danger')));

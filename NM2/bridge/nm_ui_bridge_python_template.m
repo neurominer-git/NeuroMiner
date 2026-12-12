@@ -746,7 +746,7 @@ L = { ...
     '            if isinstance(state,dict) and bool(state.get("killed")) and str(state.get("runId","") or "")==str(RUNID or ""):'
     '                SHUTDOWN_MESSAGE=str(state.get("message") or "NeuroMiner was interrupted from MATLAB. The browser bridge is shutting down.")'
     '                print("[nm-bridge] runId-bound filesystem shutdown signal received",flush=True)'
-    '                SHUTDOWN_EVENT.set()'
+    '                if not os.path.isfile(os.path.join(TMP,"close.flag")): SHUTDOWN_EVENT.set()'
     '                time.sleep(2.5); server.shutdown(); return'
     '        time.sleep(0.25)'
     'def main():'
